@@ -113,8 +113,8 @@ that the folder has a complete raw copy of every one, and asking for confirmatio
 ./target/release/sigma-rox clear-activities ./raw
 ```
 
-**Not tried on a real device yet:** `restore`, `settings set`, `pages set` and
-`clear-activities`. They follow what SIGMA Data Center sends.
+**Not tried on a real device yet:** `pages set`, `clear-activities`, and restoring sport profiles
+with `restore`. They follow what SIGMA Data Center sends.
 
 ### Choosing a device
 
