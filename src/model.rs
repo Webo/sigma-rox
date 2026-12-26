@@ -117,6 +117,64 @@ pub struct ActivitySummary {
     pub record_count: u32,
     /// Where the records start in the device's log memory.
     pub start_index: u16,
+    /// Unique ID the device gives each activity.
+    pub guid: [u8; 16],
+    pub calories: u32,
+    /// Time from start to end, including pauses.
+    pub elapsed_s: u32,
+    pub avg_altitude_m: i16,
+    pub max_altitude_m: i16,
+    pub avg_temperature_c: f64,
+    pub min_temperature_c: f64,
+    pub max_temperature_c: f64,
+    pub uphill: SlopeStats,
+    pub downhill: SlopeStats,
+    /// Laps ended with the lap button. The last lap ends with the recording, so there is always one.
+    pub manual_laps: LapRange,
+    pub auto_laps: LapRange,
+}
+
+/// The uphill or downhill part of an activity. Gradients and climb rates are negative downhill.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SlopeStats {
+    pub duration_s: u32,
+    pub distance_m: f64,
+    pub avg_speed_kmh: f64,
+    pub avg_gradient_pct: i16,
+    pub max_gradient_pct: i16,
+    /// Vertical meters per minute.
+    pub avg_climb_rate: i16,
+    pub max_climb_rate: i16,
+}
+
+/// Where an activity's laps are in the device's lap memory.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LapRange {
+    pub start_index: u32,
+    pub count: u16,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lap {
+    /// Riding time, excluding pauses.
+    pub duration_ms: i64,
+    pub distance_m: f64,
+    pub avg_speed_kmh: f64,
+    pub max_speed_kmh: f64,
+    pub ascent_m: u32,
+    pub descent_m: u32,
+    pub calories: u32,
+}
+
+/// Lifetime totals kept by the device, including activities that were deleted since.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Totals {
+    pub activity_count: u32,
+    pub duration_s: u32,
+    pub distance_m: u32,
+    pub ascent_m: u32,
+    pub descent_m: u32,
+    pub calories: u32,
 }
 
 /// A recorded track point.
@@ -128,6 +186,11 @@ pub struct ActivityPoint {
     pub lon: f64,
     pub altitude_m: f64,
     pub temperature_c: f64,
+    pub speed_kmh: f64,
+    /// Riding time since the start, excluding pauses.
+    pub timer_ms: i64,
+    /// Distance since the start.
+    pub distance_m: f64,
     /// Only recorded by ROX 11.0, and only with the matching sensor.
     pub heart_rate: Option<u8>,
     pub cadence: Option<u8>,

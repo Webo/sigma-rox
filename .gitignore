@@ -3,8 +3,14 @@
 # Data from the device: rides show where you have been
 *.gpx
 *.fit
+*.roxlog
+.sync-*
+/raw/
 /activities/
 /routes/
+
+# Settings backups
+/rox-backup*.txt
 
 .DS_Store
 .env

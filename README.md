@@ -1,6 +1,6 @@
 # sigma-rox
 
-Zero-dependency Rust CLI for accessing **SIGMA GPS bike computers** over USB to inspect devices and list, download, upload, and delete routes (GPX 1.1), and to list and download recorded activities.
+Zero-dependency Rust CLI for accessing **SIGMA GPS bike computers** over USB to manage routes (GPX 1.1), download recorded activities (GPX, FIT), and back up or change the settings.
 
 ## Supported Devices
 
@@ -40,13 +40,6 @@ cargo build --release
 # Download all routes into a directory
 ./target/release/sigma-rox download all -o ./routes/
 
-# Download recorded activity number 12 (see `list`) as GPX 1.1
-# (ROX GPS 7.0 and 11.0 only)
-./target/release/sigma-rox download activity 12 -o ride.gpx
-
-# Download all recorded activities; files that already exist are skipped
-./target/release/sigma-rox download activity all -o ./activities/
-
 # Upload a GPX route onto the device (auto-simplifies >2000 pts on ROX 7/10/11)
 ./target/release/sigma-rox upload my-ride.gpx --name "Weekend Loop"
 
@@ -54,12 +47,76 @@ cargo build --release
 ./target/release/sigma-rox delete 1
 ```
 
+### Recorded activities (ROX GPS 7.0 and 11.0)
+
+```bash
+# Download only new activities into ./activities, and show the device's lifetime totals and
+# free memory (totals and memory: ROX GPS 7.0 only)
+./target/release/sigma-rox sync
+
+# The same as FIT files, into another folder
+./target/release/sigma-rox sync ~/rides --format fit
+
+# Show all details of activity number 12 (see `list`): gradients, calories, laps...
+./target/release/sigma-rox show 12
+
+# Download a single activity, or all of them
+./target/release/sigma-rox download activity 12 -o ride.gpx
+./target/release/sigma-rox download activity all -o ./activities/ --format fit
+```
+
+The first `sync` downloads everything, which takes about 4 s per hour of riding. It can be
+interrupted and continues where it stopped. Activities without GPS positions can only be saved
+as FIT or raw.
+
+`--format raw` saves everything the device stores as a `.roxlog` file, which can be converted later:
+
+```bash
+./target/release/sigma-rox convert ride.roxlog --format fit
+```
+
 The device stores ride times without a time zone. Downloads assume this computer's zone; for
 rides recorded elsewhere, pass the zone the device clock was set to:
 
 ```bash
-./target/release/sigma-rox download activity 12 --tz America/New_York
+./target/release/sigma-rox sync --tz America/New_York
 ```
+
+### Settings (ROX GPS 7.0)
+
+```bash
+# Save the settings and the three sport profiles to a text file, and write them back
+./target/release/sigma-rox backup -o rox-backup.txt
+./target/release/sigma-rox restore rox-backup.txt
+
+# Show and change settings
+./target/release/sigma-rox settings
+./target/release/sigma-rox settings set time-zone=US-Eastern recording-interval=10s
+
+# Show the data pages, list the possible layouts and values, and change a page
+./target/release/sigma-rox pages
+./target/release/sigma-rox pages help
+./target/release/sigma-rox pages set 1 4 8 track,speed,clock
+./target/release/sigma-rox pages set 1 4 off
+```
+
+Changes are read back from the device to check that it stored them. The clock itself can't be
+set over USB, only its time zone and summer time.
+
+### Clearing the memory (ROX GPS 7.0)
+
+The device can only delete all activities at once. `clear-activities` does that after checking
+that the folder has a complete raw copy of every one, and asking for confirmation:
+
+```bash
+./target/release/sigma-rox sync ./raw --format raw
+./target/release/sigma-rox clear-activities ./raw
+```
+
+**Not tried on a real device yet:** `restore`, `settings set`, `pages set` and
+`clear-activities`. They follow what SIGMA Data Center sends.
+
+### Choosing a device
 
 You can also target a specific port or mount manually:
 

@@ -1,21 +1,28 @@
 //! Minimal Garmin FIT Course (`.fit`) encoder and decoder for Sigma USB Mass Storage GPS devices
 //! (ROX 11.1 EVO, ROX 4.0, ROX 2.0, ROX 12.0 SPORT, iD.FREE, iD.TRI).
 
-use crate::model::{haversine_m, Route, RoutePoint, Waypoint};
+use crate::model::{haversine_m, ActivityPoint, ActivitySummary, Lap, Route, RoutePoint, Waypoint};
+use crate::time::clock_ms;
 
 const FIT_EPOCH_OFFSET_SECS: u64 = 631_065_600; // 1989-12-31T00:00:00Z
 const SEMICIRCLES_PER_DEG: f64 = 2_147_483_648.0 / 180.0;
 
 // Global FIT message numbers
 const MESG_FILE_ID: u16 = 0;
+const MESG_SESSION: u16 = 18;
 const MESG_LAP: u16 = 19;
 const MESG_RECORD: u16 = 20;
 const MESG_EVENT: u16 = 21;
 const MESG_COURSE: u16 = 31;
 const MESG_COURSE_POINT: u16 = 32;
+const MESG_ACTIVITY: u16 = 34;
+
+const MANUFACTURER_SIGMA: u16 = 70;
 
 // FIT base type IDs
 const BASE_ENUM: u8 = 0x00;
+const BASE_SINT8: u8 = 0x01;
+const BASE_UINT8: u8 = 0x02;
 const BASE_STRING: u8 = 0x07;
 const BASE_SINT32: u8 = 0x85;
 const BASE_UINT16: u8 = 0x84;
@@ -50,7 +57,7 @@ pub fn encode_course_fit(route: &Route) -> Vec<u8> {
     write_def(&mut body, 0, MESG_FILE_ID, &[(0, 1, BASE_ENUM), (1, 2, BASE_UINT16), (2, 2, BASE_UINT16), (4, 4, BASE_UINT32)]);
     body.push(0x00); // data msg local 0
     body.push(6); // file_type = course
-    body.extend_from_slice(&70u16.to_le_bytes()); // manufacturer = Sigma Sport (70)
+    body.extend_from_slice(&MANUFACTURER_SIGMA.to_le_bytes());
     body.extend_from_slice(&0u16.to_le_bytes());
     body.extend_from_slice(&fit_time.to_le_bytes());
 
@@ -146,7 +153,11 @@ pub fn encode_course_fit(route: &Route) -> Vec<u8> {
     body.push(0); // timer
     body.push(4); // stop_all
 
-    // 14-byte FIT header + body + 2-byte CRC
+    wrap_fit(&body)
+}
+
+/// Add the 14-byte header and the 2-byte CRC around FIT messages.
+fn wrap_fit(body: &[u8]) -> Vec<u8> {
     let mut header = Vec::with_capacity(14);
     header.push(14); // header size
     header.push(0x20); // protocol version 2.0
@@ -158,10 +169,227 @@ pub fn encode_course_fit(route: &Route) -> Vec<u8> {
 
     let mut full = Vec::with_capacity(header.len() + body.len() + 2);
     full.extend_from_slice(&header);
-    full.extend_from_slice(&body);
+    full.extend_from_slice(body);
     let file_crc = fit_crc16(&full);
     full.extend_from_slice(&file_crc.to_le_bytes());
     full
+}
+
+/// Encode a recorded activity as a FIT Activity (file type = 4). `utc_offset_s` is the device
+/// clock's offset from UTC. Without `laps`, the whole activity becomes one lap.
+pub fn encode_activity_fit(
+    summary: &ActivitySummary,
+    segments: &[Vec<ActivityPoint>],
+    laps: &[Lap],
+    utc_offset_s: i64,
+) -> Vec<u8> {
+    const ENUM: (u8, u8) = (1, BASE_ENUM);
+    const U8: (u8, u8) = (1, BASE_UINT8);
+    const S8: (u8, u8) = (1, BASE_SINT8);
+    const U16: (u8, u8) = (2, BASE_UINT16);
+    const U32: (u8, u8) = (4, BASE_UINT32);
+    const S32: (u8, u8) = (4, BASE_SINT32);
+    const TIMER: i64 = 0;
+    const START: i64 = 0;
+    const STOP: i64 = 1;
+    const STOP_ALL: i64 = 4;
+
+    // Seconds since the FIT epoch, on the device clock and in UTC.
+    let local = |ms: i64| ms.div_euclid(1000) - FIT_EPOCH_OFFSET_SECS as i64;
+    let utc = |ms: i64| local(ms) - utc_offset_s;
+    let mm_s = |kmh: f64| (kmh / 3.6 * 1000.0).round() as i64;
+    let cm = |m: f64| (m * 100.0).round() as i64;
+
+    let start = clock_ms(&summary.start);
+    let end = segments
+        .iter()
+        .flatten()
+        .last()
+        .map_or(0, |p| p.clock_ms)
+        .max(start + summary.elapsed_s as i64 * 1000);
+    let (sport, sub_sport) = fit_sport(summary.sport_id);
+
+    let mut w = FitWriter::default();
+    // type, manufacturer, product, time_created
+    w.message(MESG_FILE_ID, &[
+        (0, ENUM, 4),
+        (1, U16, MANUFACTURER_SIGMA as i64),
+        (2, U16, 0),
+        (4, U32, utc(start)),
+    ]);
+
+    let whole = [Lap {
+        duration_ms: summary.duration_s as i64 * 1000,
+        distance_m: summary.distance_m,
+        avg_speed_kmh: summary.avg_speed_kmh,
+        max_speed_kmh: summary.max_speed_kmh,
+        ascent_m: summary.ascent_m,
+        descent_m: summary.descent_m,
+        calories: summary.calories,
+    }];
+    let laps = if laps.is_empty() { &whole } else { laps };
+    // Messages have to be in the order of time, so laps are written between the records.
+    let (mut next_lap, mut lap_start, mut timer) = (0, start, 0);
+    let mut write_laps_until = |w: &mut FitWriter, until: i64| {
+        while let Some(lap) = laps.get(next_lap) {
+            let is_last = next_lap + 1 == laps.len();
+            let lap_end = match is_last {
+                true => end,
+                false => clock_at_timer(segments, start, timer + lap.duration_ms).min(end),
+            };
+            if lap_end > until {
+                break;
+            }
+            w.message(MESG_LAP, &[
+                (254, U16, next_lap as i64),
+                (253, U32, utc(lap_end)),
+                (0, ENUM, 9), // event = lap
+                (1, ENUM, STOP),
+                (2, U32, utc(lap_start)),
+                (7, U32, lap_end - lap_start),
+                (8, U32, lap.duration_ms),
+                (9, U32, cm(lap.distance_m)),
+                (11, U16, lap.calories as i64),
+                (13, U16, mm_s(lap.avg_speed_kmh)),
+                (14, U16, mm_s(lap.max_speed_kmh)),
+                (21, U16, lap.ascent_m as i64),
+                (22, U16, lap.descent_m as i64),
+                (24, ENUM, if is_last { 7 } else { 0 }), // session end or manual
+                (25, ENUM, sport),
+            ]);
+            next_lap += 1;
+            lap_start = lap_end;
+            timer += lap.duration_ms;
+        }
+    };
+
+    let event = |w: &mut FitWriter, ms: i64, event_type: i64| {
+        w.message(MESG_EVENT, &[(253, U32, utc(ms)), (0, ENUM, TIMER), (1, ENUM, event_type)]);
+    };
+    event(&mut w, start, START);
+    for (i, segment) in segments.iter().enumerate() {
+        if i > 0 {
+            write_laps_until(&mut w, segment[0].clock_ms);
+            event(&mut w, segment[0].clock_ms, START);
+        }
+        for p in segment {
+            write_laps_until(&mut w, p.clock_ms);
+            // timestamp, position, altitude, distance, speed, temperature, heart rate, cadence
+            w.message(MESG_RECORD, &[
+                (253, U32, utc(p.clock_ms)),
+                (0, S32, deg_to_semicircles(p.lat) as i64),
+                (1, S32, deg_to_semicircles(p.lon) as i64),
+                (2, U16, ((p.altitude_m + 500.0) * 5.0).round() as i64),
+                (5, U32, cm(p.distance_m)),
+                (6, U16, mm_s(p.speed_kmh)),
+                (13, S8, p.temperature_c.round() as i64),
+                (3, U8, p.heart_rate.unwrap_or(0xFF) as i64),
+                (4, U8, p.cadence.unwrap_or(0xFF) as i64),
+            ]);
+        }
+        if i + 1 < segments.len() {
+            event(&mut w, segment.last().unwrap().clock_ms, STOP_ALL);
+        }
+    }
+    event(&mut w, end, STOP_ALL);
+
+    write_laps_until(&mut w, end);
+
+    w.message(MESG_SESSION, &[
+        (254, U16, 0),
+        (253, U32, utc(end)),
+        (0, ENUM, 8), // event = session
+        (1, ENUM, STOP),
+        (2, U32, utc(start)),
+        (5, ENUM, sport),
+        (6, ENUM, sub_sport),
+        (7, U32, end - start),
+        (8, U32, summary.duration_s as i64 * 1000),
+        (9, U32, cm(summary.distance_m)),
+        (11, U16, summary.calories as i64),
+        (14, U16, mm_s(summary.avg_speed_kmh)),
+        (15, U16, mm_s(summary.max_speed_kmh)),
+        (22, U16, summary.ascent_m as i64),
+        (23, U16, summary.descent_m as i64),
+        (25, U16, 0),
+        (26, U16, laps.len() as i64),
+        (28, ENUM, 0), // trigger = activity end
+        (57, S8, summary.avg_temperature_c.round() as i64),
+        (58, S8, summary.max_temperature_c.round() as i64),
+    ]);
+    // timestamp, total timer time, sessions, type, event, event type, local timestamp
+    w.message(MESG_ACTIVITY, &[
+        (253, U32, utc(end)),
+        (0, U32, summary.duration_s as i64 * 1000),
+        (1, U16, 1),
+        (2, ENUM, 0),
+        (3, ENUM, 26),
+        (4, ENUM, STOP),
+        (5, U32, local(end)),
+    ]);
+    wrap_fit(&w.body)
+}
+
+/// Clock reading at which the given riding time was reached.
+fn clock_at_timer(segments: &[Vec<ActivityPoint>], start: i64, timer_ms: i64) -> i64 {
+    match segments.iter().flatten().take_while(|p| p.timer_ms <= timer_ms).last() {
+        Some(p) => p.clock_ms + timer_ms - p.timer_ms,
+        None => start + timer_ms,
+    }
+}
+
+/// FIT sport and sub-sport for a SIGMA sport ID.
+fn fit_sport(sigma_id: u8) -> (i64, i64) {
+    match sigma_id {
+        1 => (2, 7),        // road
+        2 | 21 => (2, 8),   // mountain
+        3 | 25 => (2, 0),   // cycling
+        4 => (1, 0),        // running
+        5 => (11, 0),       // walking
+        6 => (17, 0),       // hiking
+        7 => (1, 1),        // treadmill
+        9 => (5, 0),        // swimming
+        10 => (2, 6),       // indoor cycling
+        12 => (30, 0),      // inline skating
+        13 => (13, 0),      // alpine skiing
+        14 => (14, 0),      // snowboarding
+        18 | 23 => (21, 28), // e-bike
+        19 => (2, 29),      // BMX
+        20 => (2, 11),      // cyclocross
+        22 => (2, 46),      // gravel
+        24 => (21, 47),     // e-mountain bike
+        _ => (0, 0),
+    }
+}
+
+/// Writes FIT messages, defining each kind of message the first time it is used.
+#[derive(Default)]
+struct FitWriter {
+    body: Vec<u8>,
+    defined: Vec<u16>,
+}
+
+impl FitWriter {
+    /// Fields are (number, (size, base type), value). Values are limited to the range of
+    /// their type. A message always needs the same fields.
+    fn message(&mut self, global_num: u16, fields: &[(u8, (u8, u8), i64)]) {
+        let local = self.defined.iter().position(|&d| d == global_num).unwrap_or_else(|| {
+            let defs: Vec<_> = fields.iter().map(|&(num, (size, base), _)| (num, size, base)).collect();
+            write_def(&mut self.body, self.defined.len() as u8, global_num, &defs);
+            self.defined.push(global_num);
+            self.defined.len() - 1
+        });
+        self.body.push(local as u8);
+        for &(_, (size, base), value) in fields {
+            let (min, max) = match base {
+                BASE_SINT8 => (i8::MIN as i64, i8::MAX as i64),
+                BASE_SINT32 => (i32::MIN as i64, i32::MAX as i64),
+                _ => (0, (1i64 << (size * 8)) - 1),
+            };
+            let bytes = value.clamp(min, max).to_le_bytes();
+            self.body.extend_from_slice(&bytes[..size as usize]);
+        }
+    }
 }
 
 /// Decode a FIT Course (or Activity) file into a `Route`.
@@ -497,6 +725,44 @@ fn semicircles_to_deg(sc: i32) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writes_activity() {
+        use crate::protocol::activity_codec::tests::{
+            sample_header, sample_lap, sample_marker, sample_record,
+        };
+        use crate::protocol::activity_codec::{decode_laps, decode_log_header, decode_log_records};
+        let summary = decode_log_header(&sample_header(204), 1).unwrap();
+        let raw = [
+            sample_record(48, 4),
+            sample_record(48, 4),
+            sample_marker(5, 16),
+            sample_marker(6, 30),
+            sample_record(48, 4),
+        ]
+        .concat();
+        let segments = decode_log_records(&raw, 48, &summary.start).unwrap();
+        // The first lap ends 2 s after the first record, 7.1 s into the ride.
+        let laps = decode_laps(&[sample_lap(71, 3000), sample_lap(82, 4650)].concat());
+        let fit = encode_activity_fit(&summary, &segments, &laps, 7200);
+
+        assert_eq!(fit_crc16(&fit), 0);
+        assert_eq!(&fit[8..12], b".FIT");
+        let route = decode_course_fit(&fit, "x").unwrap();
+        assert_eq!(route.points.len(), 3);
+        assert_eq!((route.points[0].lat.round(), route.points[0].altitude_m), (50.0, -3.0));
+
+        let start = clock_ms(&summary.start);
+        assert_eq!(clock_at_timer(&segments, start, 7100), start + 7100);
+        assert_eq!(clock_at_timer(&segments, start, 1000), start + 1000);
+        // 2 s after the last record, which followed the pause.
+        assert_eq!(clock_at_timer(&segments, start, 17_300) - segments[1][0].clock_ms, 2000);
+        // Start time in UTC: 2024-05-01 08:15:20.
+        let created = 1_714_551_320 - FIT_EPOCH_OFFSET_SECS as u32;
+        assert!(fit.windows(4).any(|b| b == created.to_le_bytes()));
+        // Without laps there is still one, and an activity without positions is still valid.
+        assert_eq!(fit_crc16(&encode_activity_fit(&summary, &[], &[], 0)), 0);
+    }
 
     #[test]
     fn fit_course_roundtrip() {

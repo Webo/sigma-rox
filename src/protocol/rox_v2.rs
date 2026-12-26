@@ -6,12 +6,13 @@
 use std::thread;
 use std::time::Duration;
 
-use crate::model::{ActivityPoint, ActivitySummary, DeviceInfo, DeviceModel, Route, RouteSummary, Waypoint};
+use crate::model::{ActivitySummary, DeviceInfo, DeviceModel, LapRange, Route, RouteSummary, Waypoint};
 use crate::protocol::activity_codec::{
-    decode_log_header, decode_log_records, LOG_HEADER_SIZE_ROX11, LOG_HEADER_SIZE_ROX7,
+    decode_log_header, RawActivity, LAP_SIZE, LOG_HEADER_SIZE_ROX11, LOG_HEADER_SIZE_ROX7,
     LOG_RECORD_SIZE_ROX11, LOG_RECORD_SIZE_ROX7,
 };
 use crate::protocol::frame::{drain, exchange, SerialTransport};
+use crate::protocol::settings_codec::{MEMORY_SIZE, PROFILE_SIZE, SETTINGS_SIZE, TOTALS_SIZE};
 use crate::protocol::track_codec::{
     decode_padded_latin1, decode_track_header, decode_track_point, decode_waypoint_v2,
     encode_track_header, encode_track_point, encode_waypoint_v2, TRACK_HEADER_SIZE,
@@ -20,9 +21,17 @@ use crate::protocol::track_codec::{
 
 const CMD_PING: u8 = 17; // 0x11
 const CMD_UNIT_INFO: u8 = 133; // 0x85
+const CMD_GET_SETTINGS: u8 = 32; // 0x20
+const CMD_SET_SETTINGS: u8 = 33; // 0x21
+const CMD_GET_TOTALS: u8 = 34; // 0x22
+const CMD_GET_MEMORY: u8 = 36; // 0x24
+const CMD_GET_PROFILE: u8 = 41; // 0x29
+const CMD_SET_PROFILE: u8 = 42; // 0x2A
 const CMD_GET_NUM_LOGS: u8 = 48; // 0x30
 const CMD_GET_LOG_HEADER_ROX7: u8 = 49; // 0x31
-const CMD_GET_LOG_DATA: u8 = 50; // 0x32 (do not confuse with 52, which deletes all logs)
+const CMD_GET_LOG_DATA: u8 = 50; // 0x32
+const CMD_DELETE_ALL_LOGS: u8 = 52; // 0x34
+const CMD_GET_LAPS: u8 = 53; // 0x35
 const CMD_GET_LOG_HEADER_ROX11: u8 = 55; // 0x37
 const CMD_GET_NUM_TRACKS: u8 = 64; // 0x40
 const CMD_GET_TRACK_HEADER: u8 = 65; // 0x41
@@ -34,18 +43,21 @@ const CMD_SET_WAYPOINTS: u8 = 82; // 0x52
 
 const RX_PING_LEN: usize = 4;
 const RX_UNIT_INFO_LEN: usize = 120;
-const RX_NUM_LOGS_LEN: usize = 6;
-const RX_NUM_TRACKS_LEN: usize = 6;
-const RX_TRACK_HEADER_LEN: usize = 3 + TRACK_HEADER_SIZE + 1; // 284
 const RX_SET_TRACK_LEN: usize = 7;
 const RX_SET_WAYPOINT_LEN: usize = 5;
 const RX_DELETE_TRACK_LEN: usize = 5;
+const RX_SET_LEN: usize = 5;
+const RX_DELETE_ALL_LOGS_LEN: usize = 4;
+const LAPS_PER_PACKET: usize = 17;
+/// Added to the lap command's mode byte to read automatic instead of manual laps.
+const AUTO_LAPS_FLAG: u8 = 128;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
+const DELETE_ALL_TIMEOUT: Duration = Duration::from_secs(60);
 const CHUNK_PACE_DELAY: Duration = Duration::from_millis(100);
 
 pub struct RoxV2Client<T: SerialTransport> {
-    transport: T,
+    pub(crate) transport: T,
     model: DeviceModel,
     port_name: String,
     pace_delay: Duration,
@@ -101,23 +113,13 @@ impl<T: SerialTransport> RoxV2Client<T> {
     }
 
     pub fn list_routes(&mut self) -> Result<Vec<RouteSummary>, String> {
-        let rx = exchange(
-            &mut self.transport,
-            &[CMD_GET_NUM_TRACKS],
-            RX_NUM_TRACKS_LEN,
-            DEFAULT_TIMEOUT,
-        )?;
-        let count = rx[3] as usize;
+        let count = self.query(&[CMD_GET_NUM_TRACKS], 2)?[0] as usize;
         let mut summaries = Vec::with_capacity(count);
         for idx in 0..count {
             let idx_le = (idx as u16).to_le_bytes();
-            let hdr_rx = exchange(
-                &mut self.transport,
-                &[CMD_GET_TRACK_HEADER, idx_le[0], idx_le[1]],
-                RX_TRACK_HEADER_LEN,
-                DEFAULT_TIMEOUT,
-            )?;
-            let summary = decode_track_header(&hdr_rx[3..3 + TRACK_HEADER_SIZE])?;
+            let header =
+                self.query(&[CMD_GET_TRACK_HEADER, idx_le[0], idx_le[1]], TRACK_HEADER_SIZE)?;
+            let summary = decode_track_header(&header)?;
             summaries.push(summary);
         }
         Ok(summaries)
@@ -130,48 +132,166 @@ impl<T: SerialTransport> RoxV2Client<T> {
     }
 
     pub fn activity_count(&mut self) -> Result<usize, String> {
-        let rx = exchange(
-            &mut self.transport,
-            &[CMD_GET_NUM_LOGS],
-            RX_NUM_LOGS_LEN,
-            DEFAULT_TIMEOUT,
-        )?;
-        Ok(u16::from_le_bytes([rx[3], rx[4]]) as usize)
+        let count = self.query(&[CMD_GET_NUM_LOGS], 2)?;
+        Ok(u16::from_le_bytes([count[0], count[1]]) as usize)
     }
 
     /// Read the header of one activity by its 1-based number.
     pub fn activity(&mut self, number: usize) -> Result<ActivitySummary, String> {
+        decode_log_header(&self.read_log_header(number)?, number)
+    }
+
+    pub fn read_log_header(&mut self, number: usize) -> Result<Vec<u8>, String> {
         let (cmd, header_size) = match self.model {
             DeviceModel::Rox7 => (CMD_GET_LOG_HEADER_ROX7, LOG_HEADER_SIZE_ROX7),
             _ => (CMD_GET_LOG_HEADER_ROX11, LOG_HEADER_SIZE_ROX11),
         };
         let idx_le = ((number - 1) as u16).to_le_bytes();
-        let rx = exchange(
-            &mut self.transport,
-            &[cmd, idx_le[0], idx_le[1]],
-            3 + header_size + 1,
-            DEFAULT_TIMEOUT,
-        )?;
-        decode_log_header(&rx[3..3 + header_size], number)
+        self.query(&[cmd, idx_le[0], idx_le[1]], header_size)
     }
 
-    /// Download the recorded track of an activity, split into segments at pauses.
-    pub fn download_activity(
-        &mut self,
-        summary: &ActivitySummary,
-    ) -> Result<Vec<Vec<ActivityPoint>>, String> {
+    /// Download everything the device stores about an activity.
+    pub fn download_activity(&mut self, number: usize) -> Result<RawActivity, String> {
+        let header = self.read_log_header(number)?;
+        let summary = decode_log_header(&header, number)?;
         let record_size = match self.model {
             DeviceModel::Rox7 => LOG_RECORD_SIZE_ROX7,
             _ => LOG_RECORD_SIZE_ROX11,
         };
         // The device can't resend a single packet, so a transfer error means starting over once.
-        let raw = self
-            .read_log_records(summary, record_size)
-            .or_else(|_| {
-                drain(&mut self.transport);
-                self.read_log_records(summary, record_size)
-            })?;
-        decode_log_records(&raw, record_size, &summary.start)
+        let records = self.read_log_records(&summary, record_size).or_else(|_| {
+            drain(&mut self.transport);
+            self.read_log_records(&summary, record_size)
+        })?;
+        Ok(RawActivity {
+            header,
+            records,
+            manual_laps: self.read_manual_laps(&summary)?,
+            auto_laps: self.read_auto_laps(&summary)?,
+        })
+    }
+
+    /// Read the raw laps ended with the lap button. Empty on ROX 11.0, which isn't supported yet.
+    pub fn read_manual_laps(&mut self, summary: &ActivitySummary) -> Result<Vec<u8>, String> {
+        self.read_laps(summary.manual_laps, 0)
+    }
+
+    pub fn read_auto_laps(&mut self, summary: &ActivitySummary) -> Result<Vec<u8>, String> {
+        self.read_laps(summary.auto_laps, AUTO_LAPS_FLAG)
+    }
+
+    pub fn model(&self) -> DeviceModel {
+        self.model
+    }
+
+    fn read_laps(&mut self, range: LapRange, flag: u8) -> Result<Vec<u8>, String> {
+        if self.model != DeviceModel::Rox7 || range.count == 0 {
+            return Ok(Vec::new());
+        }
+        self.read_lap_packets(range, flag).or_else(|_| {
+            drain(&mut self.transport);
+            self.read_lap_packets(range, flag)
+        })
+    }
+
+    fn read_lap_packets(&mut self, range: LapRange, flag: u8) -> Result<Vec<u8>, String> {
+        let total = range.count as usize;
+        let mut raw = Vec::with_capacity(total * LAP_SIZE);
+        while raw.len() < total * LAP_SIZE {
+            let laps = LAPS_PER_PACKET.min(total - raw.len() / LAP_SIZE);
+            let mode: u8 = if raw.is_empty() { 1 } else { 2 };
+            let mut payload = vec![CMD_GET_LAPS, mode | flag];
+            payload.extend_from_slice(&range.start_index.to_le_bytes());
+            payload.extend_from_slice(&range.count.to_le_bytes());
+            let rx =
+                exchange(&mut self.transport, &payload, 9 + laps * LAP_SIZE + 1, DEFAULT_TIMEOUT)?;
+            raw.extend_from_slice(&rx[9..rx.len() - 1]);
+        }
+        Ok(raw)
+    }
+
+    /// Send a read-only request and return the reply's payload. Tries again once, because the
+    /// ROX 7.0 now and then drops the first bytes of a reply.
+    fn query(&mut self, payload: &[u8], reply_size: usize) -> Result<Vec<u8>, String> {
+        let len = 3 + reply_size + 1;
+        let rx = exchange(&mut self.transport, payload, len, DEFAULT_TIMEOUT).or_else(|_| {
+            drain(&mut self.transport);
+            exchange(&mut self.transport, payload, len, DEFAULT_TIMEOUT)
+        })?;
+        Ok(rx[3..3 + reply_size].to_vec())
+    }
+
+    fn require_rox7(&self, what: &str) -> Result<(), String> {
+        match self.model {
+            DeviceModel::Rox7 => Ok(()),
+            other => Err(format!("{} is not supported for {} yet.", what, other)),
+        }
+    }
+
+    pub fn read_settings(&mut self) -> Result<Vec<u8>, String> {
+        self.require_rox7("Reading settings")?;
+        self.query(&[CMD_GET_SETTINGS], SETTINGS_SIZE)
+    }
+
+    pub fn read_totals(&mut self) -> Result<Vec<u8>, String> {
+        self.require_rox7("Reading totals")?;
+        self.query(&[CMD_GET_TOTALS], TOTALS_SIZE)
+    }
+
+    pub fn read_memory(&mut self) -> Result<Vec<u8>, String> {
+        self.require_rox7("Reading the free memory")?;
+        self.query(&[CMD_GET_MEMORY], MEMORY_SIZE)
+    }
+
+    /// Read a sport profile by its 1-based number.
+    pub fn read_profile(&mut self, number: u8) -> Result<Vec<u8>, String> {
+        self.require_rox7("Reading sport profiles")?;
+        self.query(&[CMD_GET_PROFILE, number], PROFILE_SIZE)
+    }
+
+    /// Write the settings and read them back to make sure the device took them.
+    pub fn write_settings(&mut self, settings: &[u8]) -> Result<(), String> {
+        self.require_rox7("Changing settings")?;
+        assert_eq!(settings.len(), SETTINGS_SIZE);
+        self.write_block(&[&[CMD_SET_SETTINGS], settings].concat())?;
+        if self.read_settings()? != settings {
+            return Err("The device didn't store the settings as sent.".into());
+        }
+        Ok(())
+    }
+
+    /// Write a sport profile and read it back to make sure the device took it.
+    pub fn write_profile(&mut self, number: u8, profile: &[u8]) -> Result<(), String> {
+        self.require_rox7("Changing sport profiles")?;
+        assert_eq!(profile.len(), PROFILE_SIZE);
+        self.write_block(&[&[CMD_SET_PROFILE, number], profile].concat())?;
+        if self.read_profile(number)? != profile {
+            return Err(format!("The device didn't store sport profile {} as sent.", number));
+        }
+        Ok(())
+    }
+
+    fn write_block(&mut self, payload: &[u8]) -> Result<(), String> {
+        let rx = exchange(&mut self.transport, payload, RX_SET_LEN, DEFAULT_TIMEOUT)?;
+        match rx[3] {
+            0 => Ok(()),
+            status => Err(format!("The device rejected the change with status code {}.", status)),
+        }
+    }
+
+    /// Delete every recorded activity. The device can't delete single ones.
+    pub fn delete_all_activities(&mut self) -> Result<(), String> {
+        self.require_rox7("Deleting activities")?;
+        exchange(
+            &mut self.transport,
+            &[CMD_DELETE_ALL_LOGS],
+            RX_DELETE_ALL_LOGS_LEN,
+            DELETE_ALL_TIMEOUT,
+        )?;
+        match self.activity_count()? {
+            0 => Ok(()),
+            left => Err(format!("The device still reports {} activities.", left)),
+        }
     }
 
     fn read_log_records(
@@ -439,27 +559,33 @@ impl<T: SerialTransport> RoxV2Client<T> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::model::RoutePoint;
     use crate::protocol::frame::{is_valid_checksum, xor_checksum};
     use std::collections::VecDeque;
 
-    struct MockRox11 {
+    pub struct MockRox11 {
         rx_queue: VecDeque<u8>,
         stored: Vec<(u16, [u8; TRACK_HEADER_SIZE], Vec<u8>, Vec<[u8; WAYPOINT_SIZE_V2]>)>,
         in_progress_pts: Vec<u8>,
         in_progress_hdr: Option<[u8; TRACK_HEADER_SIZE]>,
         in_progress_wps: Vec<[u8; WAYPOINT_SIZE_V2]>,
-        logs: Vec<Vec<u8>>,
-        log_records: Vec<Vec<u8>>,
+        pub logs: Vec<Vec<u8>>,
+        pub log_records: Vec<Vec<u8>>,
         log_pos: usize,
         log_session: usize,
         corrupt_log_packets: usize,
+        pub laps: Vec<Vec<u8>>,
+        pub settings: Vec<u8>,
+        pub profiles: Vec<Vec<u8>>,
+        ignore_writes: bool,
+        /// Bytes missing at the start of the next reply.
+        drop_first_bytes: usize,
     }
 
     impl MockRox11 {
-        fn new() -> Self {
+        pub fn new() -> Self {
             Self {
                 rx_queue: VecDeque::new(),
                 stored: Vec::new(),
@@ -471,6 +597,11 @@ mod tests {
                 log_pos: 0,
                 log_session: 0,
                 corrupt_log_packets: 0,
+                laps: Vec::new(),
+                settings: vec![0; SETTINGS_SIZE],
+                profiles: vec![vec![0; PROFILE_SIZE]; 3],
+                ignore_writes: false,
+                drop_first_bytes: 0,
             }
         }
 
@@ -483,7 +614,7 @@ mod tests {
             pkt.extend_from_slice(body);
             let chk = xor_checksum(&pkt[1..]);
             pkt.push(chk);
-            self.rx_queue.extend(pkt);
+            self.rx_queue.extend(pkt.split_off(std::mem::take(&mut self.drop_first_bytes)));
         }
     }
 
@@ -531,6 +662,39 @@ mod tests {
                         self.corrupt_log_packets -= 1;
                         self.rx_queue[20] ^= 1;
                     }
+                }
+                CMD_GET_LAPS => {
+                    // Manual laps start at index 50, automatic ones aren't used here.
+                    assert_eq!(data[5..11], [50, 0, 0, 0, self.laps.len() as u8, 0]);
+                    if data[4] == 1 {
+                        self.log_pos = 0;
+                    }
+                    let end = (self.log_pos + LAPS_PER_PACKET).min(self.laps.len());
+                    let body = [vec![0; 6], self.laps[self.log_pos..end].concat()].concat();
+                    self.log_pos = end;
+                    self.push_reply(cmd, &body);
+                }
+                CMD_GET_SETTINGS => {
+                    let body = self.settings.clone();
+                    self.push_reply(cmd, &body);
+                }
+                CMD_GET_PROFILE => {
+                    let body = self.profiles[data[4] as usize - 1].clone();
+                    self.push_reply(cmd, &body);
+                }
+                CMD_SET_SETTINGS | CMD_SET_PROFILE => {
+                    if !self.ignore_writes && cmd == CMD_SET_SETTINGS {
+                        self.settings = data[4..data.len() - 1].to_vec();
+                    } else if !self.ignore_writes {
+                        self.profiles[data[4] as usize - 1] = data[5..data.len() - 1].to_vec();
+                    }
+                    self.push_reply(cmd, &[0]);
+                }
+                CMD_DELETE_ALL_LOGS => {
+                    if !self.ignore_writes {
+                        self.logs.clear();
+                    }
+                    self.push_reply(cmd, &[]);
                 }
                 CMD_GET_NUM_TRACKS => {
                     let cnt = self.stored.len() as u16;
@@ -653,7 +817,7 @@ mod tests {
 
     #[test]
     fn downloads_activity_and_restarts_after_transfer_error() {
-        use crate::protocol::activity_codec::tests::{sample_header, sample_record};
+        use crate::protocol::activity_codec::tests::{sample_header, sample_lap, sample_record};
         for (model, header_size, record_size) in [
             (DeviceModel::Rox7, LOG_HEADER_SIZE_ROX7, LOG_RECORD_SIZE_ROX7),
             (DeviceModel::Rox11, LOG_HEADER_SIZE_ROX11, LOG_RECORD_SIZE_ROX11),
@@ -663,17 +827,70 @@ mod tests {
                 mock.logs = vec![sample_header(header_size)];
                 mock.log_records = vec![sample_record(record_size, 4); 100];
                 mock.corrupt_log_packets = corrupt;
+                mock.laps = vec![sample_lap(10, 20), sample_lap(30, 40)];
                 let mut client = RoxV2Client::new(mock, model, "mock".into());
                 assert_eq!(client.activity_count().unwrap(), 1);
-                let summary = client.activity(1).unwrap();
-                let result = client.download_activity(&summary);
+                let result = client.download_activity(1);
                 assert_eq!(result.is_ok(), ok);
-                if let Ok(segments) = result {
+                if let Ok(raw) = result {
+                    let laps = if model == DeviceModel::Rox7 { 2 } else { 0 };
+                    assert_eq!(raw.manual_laps.len(), laps * LAP_SIZE);
+                    assert!(RawActivity::from_bytes(&raw.to_bytes()).is_ok());
+                    let segments = raw.segments().unwrap();
                     assert_eq!(segments.len(), 1);
                     assert_eq!(segments[0].len(), 100);
                 }
             }
         }
+    }
+
+    #[test]
+    fn repeats_a_request_after_a_damaged_reply() {
+        let mut mock = MockRox11::new();
+        mock.logs = vec![vec![0; LOG_HEADER_SIZE_ROX7]; 3];
+        mock.drop_first_bytes = 2;
+        let mut client = RoxV2Client::new(mock, DeviceModel::Rox7, "mock".into());
+        assert_eq!(client.activity_count().unwrap(), 3);
+    }
+
+    #[test]
+    fn reads_laps_in_several_packets() {
+        use crate::protocol::activity_codec::tests::{sample_header, sample_lap};
+        let mut header = sample_header(LOG_HEADER_SIZE_ROX7);
+        header[18] = 40;
+        let mut mock = MockRox11::new();
+        mock.logs = vec![header];
+        mock.laps = (0..40).map(|i| sample_lap(i, i)).collect();
+        let expected = mock.laps.concat();
+        let mut client = RoxV2Client::new(mock, DeviceModel::Rox7, "mock".into());
+        let summary = client.activity(1).unwrap();
+        assert_eq!(client.read_manual_laps(&summary).unwrap(), expected);
+    }
+
+    #[test]
+    fn writes_are_checked_and_limited_to_rox7() {
+        let settings = vec![7; SETTINGS_SIZE];
+        let profile = vec![9; PROFILE_SIZE];
+        for ignore_writes in [false, true] {
+            let mut mock = MockRox11::new();
+            mock.logs = vec![vec![0; LOG_HEADER_SIZE_ROX7]; 3];
+            mock.ignore_writes = ignore_writes;
+            let mut client = RoxV2Client::new(mock, DeviceModel::Rox7, "mock".into());
+            assert_eq!(client.write_settings(&settings).is_ok(), !ignore_writes);
+            assert_eq!(client.write_profile(2, &profile).is_ok(), !ignore_writes);
+            assert_eq!(client.delete_all_activities().is_ok(), !ignore_writes);
+            if !ignore_writes {
+                assert_eq!(client.transport.settings, settings);
+                assert_eq!(client.transport.profiles[1], profile);
+                assert_eq!(client.transport.profiles[0], vec![0; PROFILE_SIZE]);
+            }
+        }
+        // The mock panics on commands it doesn't expect, so nothing may be sent here.
+        let mut client = RoxV2Client::new(MockRox11::new(), DeviceModel::Rox11, "mock".into());
+        assert!(client.write_settings(&settings).is_err());
+        assert!(client.write_profile(1, &profile).is_err());
+        assert!(client.delete_all_activities().is_err());
+        assert!(client.transport.rx_queue.is_empty());
     }
 
     #[test]

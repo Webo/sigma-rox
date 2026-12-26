@@ -3,7 +3,7 @@ pub mod mass_storage;
 use std::path::PathBuf;
 
 use crate::device::mass_storage::{discover_mass_storage_devices, MassStorageDevice};
-use crate::model::{ActivityPoint, ActivitySummary, DeviceInfo, DeviceModel, Route, RouteSummary};
+use crate::model::{ActivitySummary, DeviceInfo, DeviceModel, Route, RouteSummary};
 use crate::protocol::rox10::Rox10Client;
 use crate::protocol::rox_v2::RoxV2Client;
 use crate::transport::serial::{discover_serial_devices, PosixSerialPort};
@@ -55,26 +55,11 @@ impl ConnectedDevice {
         }
     }
 
-    /// Number of recorded activities, or an error if this isn't supported for the device yet.
-    pub fn activity_count(&mut self) -> Result<usize, String> {
-        self.activity_client()?.activity_count()
-    }
-
-    pub fn activity(&mut self, number: usize) -> Result<ActivitySummary, String> {
-        self.activity_client()?.activity(number)
-    }
-
-    pub fn download_activity(
-        &mut self,
-        summary: &ActivitySummary,
-    ) -> Result<Vec<Vec<ActivityPoint>>, String> {
-        self.activity_client()?.download_activity(summary)
-    }
-
-    fn activity_client(&mut self) -> Result<&mut RoxV2Client<PosixSerialPort>, String> {
+    /// Client for everything around recorded activities, settings and totals.
+    pub fn activity_client(&mut self) -> Result<&mut RoxV2Client<PosixSerialPort>, String> {
         match self {
             ConnectedDevice::RoxV2(c) => Ok(c),
-            _ => Err("Downloading recorded activities is not supported for this device yet.".into()),
+            _ => Err("This is only supported for ROX GPS 7.0 and 11.0 yet.".into()),
         }
     }
 

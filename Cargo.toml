@@ -2,7 +2,7 @@
 name = "sigma-rox"
 version = "0.1.0"
 edition = "2021"
-description = "CLI tool for accessing Sigma GPS bike computers over USB to list, download, upload, and delete routes"
+description = "CLI tool for accessing Sigma GPS bike computers over USB to manage routes, activities and settings"
 license = "MIT"
 
 [dependencies]
