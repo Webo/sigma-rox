@@ -1,0 +1,10 @@
+/target/
+
+# Data from the device: rides show where you have been
+*.gpx
+*.fit
+/activities/
+/routes/
+
+.DS_Store
+.env
