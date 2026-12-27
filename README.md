@@ -197,4 +197,4 @@ The tests run without a device. The code is organized like this:
 
 ## License
 
-MIT
+[MIT](LICENSE)
