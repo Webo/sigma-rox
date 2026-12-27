@@ -36,8 +36,7 @@ mod sys {
     pub const O_RDWR: c_int = 0x0002;
     pub const O_NOCTTY: c_int = 0x20000;
     pub const O_NONBLOCK: c_int = 0x0004;
-    pub const F_GETFL: c_int = 3;
-    pub const F_SETFL: c_int = 4;
+    pub const O_CLOEXEC: c_int = 0x0100_0000;
 
     pub const CSIZE: TcFlag = 0x0300;
     pub const CS8: TcFlag = 0x0300;
@@ -53,6 +52,7 @@ mod sys {
     pub const VTIME: usize = 17;
     pub const B19200: Speed = 19200;
     pub const POLLIN: c_short = 1;
+    pub const POLLOUT: c_short = 4;
 }
 
 #[cfg(target_os = "linux")]
@@ -78,8 +78,7 @@ mod sys {
     pub const O_RDWR: c_int = 0x0002;
     pub const O_NOCTTY: c_int = 0x0100;
     pub const O_NONBLOCK: c_int = 0x0800;
-    pub const F_GETFL: c_int = 3;
-    pub const F_SETFL: c_int = 4;
+    pub const O_CLOEXEC: c_int = 0o2000000;
 
     pub const CSIZE: TcFlag = 0o000060;
     pub const CS8: TcFlag = 0o000060;
@@ -95,6 +94,7 @@ mod sys {
     pub const VTIME: usize = 5;
     pub const B19200: Speed = 0o000016;
     pub const POLLIN: c_short = 1;
+    pub const POLLOUT: c_short = 4;
 }
 
 #[repr(C)]
@@ -109,7 +109,6 @@ extern "C" {
     fn close(fd: c_int) -> c_int;
     fn read(fd: c_int, buf: *mut c_void, count: usize) -> isize;
     fn write(fd: c_int, buf: *const c_void, count: usize) -> isize;
-    fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
     fn poll(fds: *mut PollFd, nfds: c_ulong, timeout: c_int) -> c_int;
     fn tcgetattr(fd: c_int, termios_p: *mut sys::Termios) -> c_int;
     fn tcsetattr(fd: c_int, optional_actions: c_int, termios_p: *const sys::Termios) -> c_int;
@@ -117,6 +116,9 @@ extern "C" {
     fn cfmakeraw(termios_p: *mut sys::Termios);
     fn cfsetspeed(termios_p: *mut sys::Termios, speed: sys::Speed) -> c_int;
 }
+
+/// How long the device may take to accept more data, as on Windows.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct SerialPort {
     fd: c_int,
@@ -127,21 +129,15 @@ impl SerialPort {
     /// `macUsbLib` (`ORSSerialPort`): raw mode, 19200 baud, 8N1, no flow control.
     pub fn open(path: &str) -> Result<Self, String> {
         let c_path = CString::new(path).map_err(|_| format!("Invalid serial path '{}'", path))?;
-        let fd = unsafe { open(c_path.as_ptr(), sys::O_RDWR | sys::O_NOCTTY | sys::O_NONBLOCK) };
+        // Stays non-blocking, so that a device that stops reading can't block a write forever.
+        let flags = sys::O_RDWR | sys::O_NOCTTY | sys::O_NONBLOCK | sys::O_CLOEXEC;
+        let fd = unsafe { open(c_path.as_ptr(), flags) };
         if fd < 0 {
             return Err(format!(
                 "Failed to open serial port '{}': {}",
                 path,
                 io::Error::last_os_error()
             ));
-        }
-
-        // Clear O_NONBLOCK after opening (matching ORSSerialPort::open).
-        let flags = unsafe { fcntl(fd, sys::F_GETFL) };
-        if flags >= 0 {
-            unsafe {
-                fcntl(fd, sys::F_SETFL, flags & !sys::O_NONBLOCK);
-            }
         }
 
         let mut tio: sys::Termios = unsafe { std::mem::zeroed() };
@@ -186,11 +182,19 @@ impl Drop for SerialPort {
 
 impl SerialTransport for SerialPort {
     fn write_all(&mut self, mut data: &[u8]) -> Result<(), String> {
+        let mut deadline = Instant::now() + WRITE_TIMEOUT;
         while !data.is_empty() {
+            let left_ms = deadline.saturating_duration_since(Instant::now()).as_millis() as c_int;
+            let mut pfd = PollFd { fd: self.fd, events: sys::POLLOUT, revents: 0 };
+            if left_ms == 0 || unsafe { poll(&mut pfd, 1, left_ms) } == 0 {
+                return Err("Timed out writing to the device".into());
+            }
             let n = unsafe { write(self.fd, data.as_ptr() as *const c_void, data.len()) };
             if n < 0 {
                 let err = io::Error::last_os_error();
-                if err.kind() == io::ErrorKind::Interrupted {
+                if err.kind() == io::ErrorKind::Interrupted
+                    || err.kind() == io::ErrorKind::WouldBlock
+                {
                     continue;
                 }
                 return Err(format!("Serial write failed: {}", err));
@@ -199,6 +203,7 @@ impl SerialTransport for SerialPort {
                 return Err("Serial write returned 0 bytes".into());
             }
             data = &data[n as usize..];
+            deadline = Instant::now() + WRITE_TIMEOUT;
         }
         Ok(())
     }
