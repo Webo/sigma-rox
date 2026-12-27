@@ -2,7 +2,10 @@
 name = "sigma-rox"
 version = "0.1.0"
 edition = "2021"
-description = "CLI tool for accessing Sigma GPS bike computers over USB to manage routes, activities and settings"
+description = "Download rides, manage routes and change settings on SIGMA ROX and iD GPS bike computers over USB"
 license = "MIT"
+readme = "README.md"
+keywords = ["sigma", "rox", "gpx", "fit", "cycling"]
+categories = ["command-line-utilities"]
 
 [dependencies]

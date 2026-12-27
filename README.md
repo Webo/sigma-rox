@@ -1,126 +1,200 @@
 # sigma-rox
 
-Zero-dependency Rust CLI for accessing **SIGMA GPS bike computers** over USB to manage routes (GPX 1.1), download recorded activities (GPX, FIT), and back up or change the settings.
+A command line tool for **SIGMA ROX and iD GPS bike computers**. It talks to the device over USB,
+without SIGMA Data Center or a SIGMA account, on macOS and Linux.
 
-## Supported Devices
+- **Activities:** download your recorded rides as GPX or FIT, and sync only the new ones
+- **Routes:** list, download, upload and delete routes as GPX
+- **Settings:** back up, restore and change the device settings and data pages
+- **No dependencies:** plain Rust, nothing else to install
 
-| Model | USB Transport | Identification | Route Format |
-| :--- | :--- | :--- | :--- |
-| **SIGMA ROX GPS 11.0** | USB-Serial (CDC-ACM, 19200 8N1) | VID `1D9D`, PID `1051` | Binary XOR protocol (tracks + waypoints) |
-| **SIGMA ROX GPS 7.0** | USB-Serial (CDC-ACM, 19200 8N1) | VID `1D9D`, PID `1050` | Binary XOR protocol (tracks + waypoints) |
-| **SIGMA ROX 10.0 GPS** | USB-Serial (CDC-ACM, 19200 8N1) | VID `0483`, PID `5740` | Binary XOR protocol (tracks) |
-| **SIGMA ROX 11.1 EVO** | USB Mass Storage | Volume `ROX_111` | `Tracks/*.fit` |
-| **SIGMA ROX 4.0** | USB Mass Storage | Volume `ROX_4` | `Tracks/*.fit` |
-| **SIGMA ROX 2.0** | USB Mass Storage | Volume `ROX_2` | `Tracks/*.fit` |
-| **SIGMA ROX 12.0 SPORT** | USB Mass Storage | Volume `ROX12` | `Tracks/*.gpx` / `*.fit` |
-| **SIGMA iD.FREE / iD.TRI** | USB Mass Storage | Volume containing `Device.fit` | `Tracks/*.fit` |
+This is an unofficial project and not affiliated with SIGMA. The serial protocol was worked out from
+SIGMA Data Center.
 
-## Build
+## Quick start
+
+You need a [Rust toolchain](https://rustup.rs). In this folder, run:
 
 ```bash
-cargo build --release
+cargo install --path .
 ```
 
-## Usage
+Then connect the bike computer over USB and download your rides into `./activities`:
 
 ```bash
-# Scan for connected USB-Serial and USB Mass Storage Sigma GPS devices
-./target/release/sigma-rox scan
-
-# Show connected device model, serial number, and firmware version
-./target/release/sigma-rox info
-
-# List all routes and recorded activities on the device
-# (activities: ROX GPS 7.0 and 11.0 only)
-./target/release/sigma-rox list
-
-# Download a specific route by ID (or name) as GPX 1.1
-./target/release/sigma-rox download 1 -o route.gpx
-
-# Download all routes into a directory
-./target/release/sigma-rox download all -o ./routes/
-
-# Upload a GPX route onto the device (auto-simplifies >2000 pts on ROX 7/10/11)
-./target/release/sigma-rox upload my-ride.gpx --name "Weekend Loop"
-
-# Delete a route from the device
-./target/release/sigma-rox delete 1
+sigma-rox scan
+sigma-rox sync
 ```
 
-### Recorded activities (ROX GPS 7.0 and 11.0)
+`sigma-rox --help` lists every command and option.
+
+## Supported devices
+
+| Model | Connection | Routes | Activities | Settings |
+| :--- | :--- | :---: | :---: | :---: |
+| ROX GPS 7.0 | USB serial | ✓ | ✓ | ✓ |
+| ROX GPS 11.0 | USB serial | ✓ | ✓ | – |
+| ROX 10.0 GPS | USB serial | ✓ | – | – |
+| ROX 11.1 EVO, ROX 4.0, ROX 2.0 | USB drive | ✓ | – | – |
+| ROX 12.0 SPORT | USB drive | ✓ | – | – |
+| iD.FREE, iD.TRI | USB drive | ✓ | – | – |
+
+**Only the ROX GPS 7.0 has been tried on real hardware.** Downloading activities and reading and
+changing settings are confirmed on it. Support for the other models is only covered by automated
+tests, if at all.
+
+These commands have not been tried on any real device yet: `pages set`, `clear-activities`, and
+restoring sport profiles with `restore`. They follow what SIGMA Data Center sends.
+
+## Activities
+
+*ROX GPS 7.0 and 11.0*
 
 ```bash
-# Download only new activities into ./activities, and show the device's lifetime totals and
-# free memory (totals and memory: ROX GPS 7.0 only)
-./target/release/sigma-rox sync
+# Download new activities into ./activities
+sigma-rox sync
 
 # The same as FIT files, into another folder
-./target/release/sigma-rox sync ~/rides --format fit
+sigma-rox sync ~/rides --format fit
 
-# Show all details of activity number 12 (see `list`): gradients, calories, laps...
-./target/release/sigma-rox show 12
+# List what is on the device, then show all details of activity 12
+sigma-rox list
+sigma-rox show 12
 
-# Download a single activity, or all of them
-./target/release/sigma-rox download activity 12 -o ride.gpx
-./target/release/sigma-rox download activity all -o ./activities/ --format fit
+# Download one activity, or all of them
+sigma-rox download activity 12 -o ride.gpx
+sigma-rox download activity all -o ./activities/
 ```
 
-The first `sync` downloads everything, which takes about 4 s per hour of riding. It can be
-interrupted and continues where it stopped. Activities without GPS positions can only be saved
-as FIT or raw.
+The first `sync` downloads everything, which takes about 4 seconds per hour of riding. You can
+interrupt it, and the next run continues where it stopped. On the ROX GPS 7.0, `sync` also shows the
+device's lifetime totals and free memory.
 
-`--format raw` saves everything the device stores as a `.roxlog` file, which can be converted later:
+### File formats
+
+| `--format` | Contents |
+| :--- | :--- |
+| `gpx` (default) | The track, for activities with GPS positions |
+| `fit` | Also works for activities without GPS positions |
+| `raw` | Everything the device stores, as a `.roxlog` file |
+
+Raw files can be converted later, without the device:
 
 ```bash
-./target/release/sigma-rox convert ride.roxlog --format fit
+sigma-rox convert ride.roxlog --format fit
 ```
 
-The device stores ride times without a time zone. Downloads assume this computer's zone; for
+### Time zones
+
+The device stores ride times without a time zone, so downloads assume the zone of your computer. For
 rides recorded elsewhere, pass the zone the device clock was set to:
 
 ```bash
-./target/release/sigma-rox sync --tz America/New_York
+sigma-rox sync --tz America/New_York
 ```
 
-### Settings (ROX GPS 7.0)
+## Routes
+
+*All supported devices*
 
 ```bash
-# Save the settings and the three sport profiles to a text file, and write them back
-./target/release/sigma-rox backup -o rox-backup.txt
-./target/release/sigma-rox restore rox-backup.txt
+# Download route 1, or all routes
+sigma-rox download 1 -o route.gpx
+sigma-rox download all -o ./routes/
 
+# Upload a GPX file, and delete a route
+sigma-rox upload my-ride.gpx --name "Weekend Loop"
+sigma-rox delete 1
+```
+
+`sigma-rox list` shows the route IDs. The ROX 7.0, 10.0 and 11.0 get at most 2000 track points per
+route by default; longer routes are simplified. `--max-points` changes the limit.
+
+## Settings
+
+*ROX GPS 7.0*
+
+Make a backup before you change anything:
+
+```bash
+sigma-rox backup -o rox-backup.txt
+sigma-rox restore rox-backup.txt
+```
+
+```bash
 # Show and change settings
-./target/release/sigma-rox settings
-./target/release/sigma-rox settings set time-zone=US-Eastern recording-interval=10s
+sigma-rox settings
+sigma-rox settings set time-zone=US-Eastern recording-interval=10s
 
-# Show the data pages, list the possible layouts and values, and change a page
-./target/release/sigma-rox pages
-./target/release/sigma-rox pages help
-./target/release/sigma-rox pages set 1 4 8 track,speed,clock
-./target/release/sigma-rox pages set 1 4 off
+# Show the data pages, and list the possible layouts and values
+sigma-rox pages
+sigma-rox pages help
+
+# Change page 4 of sport profile 1, or switch it off
+sigma-rox pages set 1 4 8 track,speed,clock
+sigma-rox pages set 1 4 off
 ```
 
-Changes are read back from the device to check that it stored them. The clock itself can't be
-set over USB, only its time zone and summer time.
+Changes are read back from the device to check that it stored them. The clock itself can't be set
+over USB, only its time zone and summer time.
 
-### Clearing the memory (ROX GPS 7.0)
+### Clearing the activity memory
 
-The device can only delete all activities at once. `clear-activities` does that after checking
-that the folder has a complete raw copy of every one, and asking for confirmation:
+> [!WARNING]
+> This deletes **all** activities from the device. It can't delete single ones.
+
+`clear-activities` first checks that the folder has a complete raw copy of every activity, and then
+asks for confirmation:
 
 ```bash
-./target/release/sigma-rox sync ./raw --format raw
-./target/release/sigma-rox clear-activities ./raw
+sigma-rox sync ./raw --format raw
+sigma-rox clear-activities ./raw
 ```
 
-**Not tried on a real device yet:** `pages set`, `clear-activities`, and restoring sport profiles
-with `restore`. They follow what SIGMA Data Center sends.
+## Choosing a device
 
-### Choosing a device
-
-You can also target a specific port or mount manually:
+The tool finds the device by itself. If it doesn't, name the port or the mounted drive:
 
 ```bash
-./target/release/sigma-rox --port /dev/cu.usbmodem14101 --model rox11 list
-./target/release/sigma-rox --mount /Volumes/ROX_111 list
+sigma-rox --port /dev/cu.usbmodem14101 --model rox11 list
+sigma-rox --mount /Volumes/ROX_111 list
 ```
+
+<details>
+<summary>How devices are recognized</summary>
+
+| Model | Recognized by | Route format |
+| :--- | :--- | :--- |
+| ROX GPS 11.0 | USB ID `1D9D:1051` | Binary protocol, tracks and waypoints |
+| ROX GPS 7.0 | USB ID `1D9D:1050` | Binary protocol, tracks and waypoints |
+| ROX 10.0 GPS | USB ID `0483:5740` | Binary protocol, tracks |
+| ROX 11.1 EVO | Volume `ROX_111` | `Tracks/*.fit` |
+| ROX 4.0 | Volume `ROX_4` | `Tracks/*.fit` |
+| ROX 2.0 | Volume `ROX_2` | `Tracks/*.fit` |
+| ROX 12.0 SPORT | Volume `ROX12` | `Tracks/*.gpx` and `*.fit` |
+| iD.FREE, iD.TRI | Volume with a `Device.fit` | `Tracks/*.fit` |
+
+The serial devices use USB CDC-ACM at 19200 baud, 8N1.
+
+</details>
+
+## Development
+
+```bash
+cargo test
+```
+
+The tests run without a device. The code is organized like this:
+
+| Path | Contents |
+| :--- | :--- |
+| `src/main.rs` | Command line and route commands |
+| `src/activities.rs`, `src/config.rs` | Activity and settings commands |
+| `src/device/` | Finding and opening devices, USB drive models |
+| `src/protocol/` | The serial protocol and its data formats |
+| `src/transport/` | Serial port access on macOS and Linux |
+| `src/gpx.rs`, `src/fit.rs` | Reading and writing GPX and FIT |
+
+## License
+
+MIT
