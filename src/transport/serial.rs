@@ -1,7 +1,7 @@
 //! POSIX raw serial port (19200 8N1, no flow control) and OS-native USB-Serial VID/PID discovery
 //! for macOS (IOKit `IOSerialBSDClient` -> parent `IOUSBDevice`) and Linux (`/sys/class/tty`).
 
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::io;
 use std::os::raw::{c_char, c_int, c_short, c_uchar, c_ulong, c_void};
 use std::time::{Duration, Instant};
@@ -278,6 +278,7 @@ impl SerialTransport for PosixSerialPort {
 
 #[cfg(target_os = "macos")]
 pub fn discover_serial_devices() -> Vec<DiscoveredSerialDevice> {
+    use std::ffi::CStr;
     use std::ptr;
 
     type MachPort = u32;
