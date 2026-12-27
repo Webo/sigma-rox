@@ -27,6 +27,14 @@ pub struct MassStorageDevice {
 
 impl MassStorageDevice {
     pub fn open(mount_path: PathBuf, model_override: Option<DeviceModel>) -> Result<Self, String> {
+        // On Windows, "E:" alone means the current folder of that drive.
+        #[cfg(windows)]
+        let mount_path = match mount_path.to_str() {
+            Some(drive) if drive.len() == 2 && drive.ends_with(':') => {
+                PathBuf::from(format!("{}\\", drive))
+            }
+            _ => mount_path,
+        };
         if !mount_path.is_dir() {
             return Err(format!(
                 "Mount path '{}' does not exist or is not a directory",
@@ -177,7 +185,16 @@ fn read_route_file(path: &Path, stem: &str) -> Result<Route, String> {
 
 pub fn discover_mass_storage_devices() -> Vec<DiscoveredMassStorage> {
     let mut found = Vec::new();
+    #[cfg_attr(windows, allow(unused_mut))]
     let mut roots: Vec<PathBuf> = Vec::new();
+
+    // On Windows, the drives themselves are the mounts.
+    #[cfg(windows)]
+    for drive in windows::drives() {
+        if let Some(model) = detect_model_from_mount(&drive) {
+            found.push(DiscoveredMassStorage { model, mount_path: drive });
+        }
+    }
 
     #[cfg(target_os = "macos")]
     {
@@ -211,12 +228,101 @@ pub fn discover_mass_storage_devices() -> Vec<DiscoveredMassStorage> {
     found
 }
 
+/// The name of a mounted volume, which is its folder name on macOS and Linux.
+fn volume_name(path: &Path) -> String {
+    #[cfg(windows)]
+    if let Some(label) = windows::volume_label(path) {
+        return label;
+    }
+    path.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_string()
+}
+
+#[cfg(windows)]
+mod windows {
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::{Path, PathBuf};
+    use std::ptr;
+
+    const DRIVE_REMOVABLE: u32 = 2;
+    const DRIVE_FIXED: u32 = 3;
+    const SEM_FAILCRITICALERRORS: u32 = 1;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetLogicalDrives() -> u32;
+        fn GetDriveTypeW(root: *const u16) -> u32;
+        fn SetErrorMode(mode: u32) -> u32;
+        fn GetVolumeInformationW(
+            root: *const u16,
+            name: *mut u16,
+            name_len: u32,
+            serial_number: *mut u32,
+            max_component_len: *mut u32,
+            flags: *mut u32,
+            file_system: *mut u16,
+            file_system_len: u32,
+        ) -> i32;
+    }
+
+    /// The roots of all local drives, such as `E:\`. Some USB drives count as fixed ones.
+    pub fn drives() -> Vec<PathBuf> {
+        // Otherwise Windows shows a dialog for card readers without a card.
+        unsafe { SetErrorMode(SEM_FAILCRITICALERRORS) };
+        let mask = unsafe { GetLogicalDrives() };
+        (0..26u8)
+            .filter(|i| mask & (1 << i) != 0)
+            .map(|i| PathBuf::from(format!("{}:\\", (b'A' + i) as char)))
+            .filter(|root| {
+                let kind = unsafe { GetDriveTypeW(wide(root).as_ptr()) };
+                kind == DRIVE_REMOVABLE || kind == DRIVE_FIXED
+            })
+            .collect()
+    }
+
+    /// The label of a drive, or `None` if `path` isn't the root of one.
+    pub fn volume_label(path: &Path) -> Option<String> {
+        if path.parent().is_some() {
+            return None;
+        }
+        let mut label = [0u16; 261];
+        let ok = unsafe {
+            GetVolumeInformationW(
+                wide(path).as_ptr(),
+                label.as_mut_ptr(),
+                label.len() as u32,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                0,
+            )
+        };
+        let len = label.iter().position(|&c| c == 0)?;
+        (ok != 0).then(|| String::from_utf16_lossy(&label[..len]))
+    }
+
+    fn wide(path: &Path) -> Vec<u16> {
+        path.as_os_str().encode_wide().chain([0]).collect()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn finds_drives() {
+            let drives = drives();
+            assert!(drives.iter().any(|d| volume_label(d).is_some()), "{:?}", drives);
+            assert_eq!(volume_label(Path::new(r"C:\Windows")), None);
+        }
+    }
+}
+
 /// Detect Sigma Mass Storage models using the same markers as SIGMA Data Center's
 /// `MassStorageHandler.supportedMassStorageDevices`:
 /// `ROX_111`, `ROX_4`, `ROX_2`, `ROX12`, or `Device.fit` + `Tracks/`.
 pub fn detect_model_from_mount(path: &Path) -> Option<DeviceModel> {
-    let vol_name = path.file_name().and_then(|s| s.to_str()).unwrap_or_default();
-    let upper = vol_name.to_ascii_uppercase();
+    let upper = volume_name(path).to_ascii_uppercase();
     if upper == "ROX_111" || upper == "ROX 11.1 EVO" {
         return Some(DeviceModel::Rox111Evo);
     }

@@ -1,61 +1,29 @@
 //! Calendar and time zone helpers (std has none, and the crate has no dependencies).
 
-use std::env;
-use std::os::raw::{c_char, c_int, c_long};
-use std::path::Path;
-
 use crate::model::DeviceDateTime;
 
-/// `struct tm` as laid out by both macOS and Linux (glibc and musl).
-#[repr(C)]
-struct Tm {
-    sec: c_int,
-    min: c_int,
-    hour: c_int,
-    mday: c_int,
-    mon: c_int,
-    year: c_int,
-    wday: c_int,
-    yday: c_int,
-    isdst: c_int,
-    gmtoff: c_long,
-    zone: *const c_char,
-}
+#[cfg(unix)]
+mod posix;
+#[cfg(windows)]
+mod windows;
 
-extern "C" {
-    fn mktime(tm: *mut Tm) -> i64;
-}
+#[cfg(unix)]
+use posix as sys;
+#[cfg(windows)]
+use windows as sys;
 
 /// Use a named time zone (e.g. `America/New_York`) instead of this computer's.
 pub fn set_time_zone(name: &str) -> Result<(), String> {
-    // libc silently falls back to UTC for unknown names, so check first.
-    let is_known = !name.is_empty() && Path::new("/usr/share/zoneinfo").join(name).is_file();
-    if !is_known {
-        return Err(format!(
-            "Unknown time zone '{}'. Use a name like Europe/Berlin or America/New_York.",
-            name
-        ));
-    }
-    env::set_var("TZ", name);
-    Ok(())
+    sys::set_time_zone(name)
 }
 
 /// Seconds to subtract from a device clock reading to get UTC, honoring daylight saving time.
 pub fn utc_offset_s(t: &DeviceDateTime) -> i64 {
-    let mut tm = Tm {
-        sec: t.second.into(),
-        min: t.minute.into(),
-        hour: t.hour.into(),
-        mday: t.day.into(),
-        mon: t.month as c_int - 1,
-        year: t.year as c_int - 1900,
-        wday: 0,
-        yday: 0,
-        isdst: -1,
-        gmtoff: 0,
-        zone: std::ptr::null(),
-    };
-    clock_ms(t) / 1000 - unsafe { mktime(&mut tm) }
+    clock_ms(t) / 1000 - sys::to_utc_s(t)
+}
+
+fn unknown_zone(name: &str) -> String {
+    format!("Unknown time zone '{}'. Use a name like Europe/Berlin or America/New_York.", name)
 }
 
 /// Milliseconds from 1970-01-01 00:00 to `t`, both read on the same (zone-less) clock.
@@ -111,9 +79,11 @@ mod tests {
         assert_eq!(format_utc(clock_ms(&at(2026, 1, 1, 12))), "2026-01-01T12:05:09.000Z");
     }
 
-    // One test for everything that touches TZ, because tests share the process environment.
+    // One test for everything that touches TZ, because the zone is set for the whole process.
     #[test]
     fn time_zones() {
+        // Whatever this computer's zone is, it is a real one.
+        assert!(utc_offset_s(&at(2026, 7, 1, 4)).abs() <= 14 * 3600);
         assert!(set_time_zone("Europe/Atlantis").is_err());
         assert!(set_time_zone("").is_err());
         set_time_zone("Europe/Berlin").unwrap();
@@ -121,5 +91,6 @@ mod tests {
         assert_eq!(utc_offset_s(&at(2026, 12, 1, 4)), 3600);
         set_time_zone("America/New_York").unwrap();
         assert_eq!(utc_offset_s(&at(2024, 7, 1, 12)), -14_400);
+        assert_eq!(utc_offset_s(&at(2024, 1, 1, 12)), -18_000);
     }
 }

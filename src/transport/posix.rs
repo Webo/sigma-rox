@@ -6,16 +6,9 @@ use std::io;
 use std::os::raw::{c_char, c_int, c_short, c_uchar, c_ulong, c_void};
 use std::time::{Duration, Instant};
 
+use super::DiscoveredSerialDevice;
 use crate::model::DeviceModel;
 use crate::protocol::frame::{drain, SerialTransport};
-
-#[derive(Debug, Clone)]
-pub struct DiscoveredSerialDevice {
-    pub model: DeviceModel,
-    pub port_path: String,
-    pub vid: u16,
-    pub pid: u16,
-}
 
 // ============================================================================
 // POSIX Serial Port (macOS & Linux)
@@ -125,11 +118,11 @@ extern "C" {
     fn cfsetspeed(termios_p: *mut sys::Termios, speed: sys::Speed) -> c_int;
 }
 
-pub struct PosixSerialPort {
+pub struct SerialPort {
     fd: c_int,
 }
 
-impl PosixSerialPort {
+impl SerialPort {
     /// Open a USB serial device and configure it identically to SIGMA Data Center's
     /// `macUsbLib` (`ORSSerialPort`): raw mode, 19200 baud, 8N1, no flow control.
     pub fn open(path: &str) -> Result<Self, String> {
@@ -183,7 +176,7 @@ impl PosixSerialPort {
     }
 }
 
-impl Drop for PosixSerialPort {
+impl Drop for SerialPort {
     fn drop(&mut self) {
         if self.fd >= 0 {
             unsafe { close(self.fd) };
@@ -191,7 +184,7 @@ impl Drop for PosixSerialPort {
     }
 }
 
-impl SerialTransport for PosixSerialPort {
+impl SerialTransport for SerialPort {
     fn write_all(&mut self, mut data: &[u8]) -> Result<(), String> {
         while !data.is_empty() {
             let n = unsafe { write(self.fd, data.as_ptr() as *const c_void, data.len()) };

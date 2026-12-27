@@ -6,10 +6,10 @@ VERSION="${CI_COMMIT_TAG#v}"
 API="$CI_API_V4_URL/projects/$CI_PROJECT_ID"
 
 cd dist
-sha256sum -- *.tar.gz > SHA256SUMS
+sha256sum -- *.tar.gz *.zip > SHA256SUMS
 
 LINKS=""
-for file in *.tar.gz SHA256SUMS; do
+for file in *.tar.gz *.zip SHA256SUMS; do
   url="$API/packages/generic/sigma-rox/$VERSION/$file"
   echo "Uploading $file"
   curl -fsS --retry 3 --header "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file "$file" "$url"
@@ -19,5 +19,5 @@ done
 
 echo "Creating release $CI_COMMIT_TAG"
 curl -fsS --header "JOB-TOKEN: $CI_JOB_TOKEN" --header "Content-Type: application/json" \
-  --data "{\"tag_name\":\"$CI_COMMIT_TAG\",\"name\":\"sigma-rox $VERSION\",\"description\":\"Builds for macOS and Linux. SHA256SUMS has the checksums.\",\"assets\":{\"links\":[$LINKS]}}" \
+  --data "{\"tag_name\":\"$CI_COMMIT_TAG\",\"name\":\"sigma-rox $VERSION\",\"description\":\"Builds for macOS, Linux and Windows. SHA256SUMS has the checksums.\",\"assets\":{\"links\":[$LINKS]}}" \
   "$API/releases"

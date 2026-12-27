@@ -1,7 +1,7 @@
 # sigma-rox
 
 A command line tool for **SIGMA ROX and iD GPS bike computers**. It talks to the device over USB,
-without SIGMA Data Center or a SIGMA account, on macOS and Linux.
+without SIGMA Data Center or a SIGMA account, on macOS, Linux and Windows.
 
 - **Activities:** download your recorded rides as GPX or FIT, and sync only the new ones
 - **Routes:** list, download, upload and delete routes as GPX
@@ -45,6 +45,9 @@ tests, if at all.
 
 These commands have not been tried on any real device yet: `pages set`, `clear-activities`, and
 restoring sport profiles with `restore`. They follow what SIGMA Data Center sends.
+
+**The Windows version has not been tried with a device yet**, only with the automated tests. It needs
+Windows 10 or newer, which should recognize the serial models without an extra driver.
 
 ## Activities
 
@@ -160,6 +163,8 @@ sigma-rox --port /dev/cu.usbmodem14101 --model rox11 list
 sigma-rox --mount /Volumes/ROX_111 list
 ```
 
+On Windows, the port is a name like `COM3`, and the drive is its letter, such as `E:`.
+
 <details>
 <summary>How devices are recognized</summary>
 
@@ -184,10 +189,11 @@ The serial devices use USB CDC-ACM at 19200 baud, 8N1.
 cargo test
 ```
 
-The tests run without a device. GitLab also checks the formatting (`cargo fmt`) and `cargo clippy`.
+The tests run without a device. GitLab also checks the formatting (`cargo fmt`) and
+`cargo clippy`, and runs the tests on Linux and Windows.
 
 To publish a release, set the version in `Cargo.toml` and push a matching tag, such as `v0.1.0`.
-GitLab then builds the program for macOS and Linux and creates the release.
+GitLab then builds the program for macOS, Linux and Windows and creates the release.
 
 The code is organized like this:
 
@@ -197,7 +203,8 @@ The code is organized like this:
 | `src/activities.rs`, `src/config.rs` | Activity and settings commands |
 | `src/device/` | Finding and opening devices, USB drive models |
 | `src/protocol/` | The serial protocol and its data formats |
-| `src/transport/` | Serial port access on macOS and Linux |
+| `src/transport/` | Serial port access on macOS, Linux and Windows |
+| `src/time.rs`, `src/time/` | Dates and time zones |
 | `src/gpx.rs`, `src/fit.rs` | Reading and writing GPX and FIT |
 | `ci/` | Scripts for the builds and releases on GitLab |
 

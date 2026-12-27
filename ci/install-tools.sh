@@ -5,6 +5,7 @@ set -euo pipefail
 RUST_VERSION=1.93.1
 ZIG_VERSION=0.16.0
 ZIGBUILD_VERSION=0.25.1
+TARGETS=x86_64-apple-darwin,aarch64-apple-darwin,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-pc-windows-gnu
 
 case "$(uname -m)" in
   x86_64)
@@ -26,7 +27,7 @@ esac
 cd "$(dirname "$0")/.."
 TOOLS="$PWD/.tools"
 # Zig and Rust remember absolute paths, so a cache from another folder is of no use.
-STAMP="$RUST_VERSION $ZIG_VERSION $ZIGBUILD_VERSION $(uname -m) $TOOLS"
+STAMP="$RUST_VERSION $ZIG_VERSION $ZIGBUILD_VERSION $TARGETS $(uname -m) $TOOLS"
 if [ "$(cat "$TOOLS/stamp" 2>/dev/null)" = "$STAMP" ]; then
   exit 0
 fi
@@ -54,7 +55,7 @@ curl -fsSL --retry 3 -o "$TOOLS/download/rustup.sh" https://sh.rustup.rs
 CARGO_HOME="$TOOLS/cargo" RUSTUP_HOME="$TOOLS/rustup" RUSTUP_INIT_SKIP_PATH_CHECK=yes \
   sh "$TOOLS/download/rustup.sh" -y --no-modify-path --profile minimal \
   --default-toolchain "$RUST_VERSION" --component clippy,rustfmt \
-  --target x86_64-apple-darwin,aarch64-apple-darwin,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
+  --target "$TARGETS"
 
 rm -rf "$TOOLS/download"
 echo "$STAMP" > "$TOOLS/stamp"

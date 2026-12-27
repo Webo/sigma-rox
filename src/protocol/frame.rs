@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 /// Abstract byte-stream transport for Sigma USB-Serial devices (19200 8N1 raw).
-/// Implemented by `PosixSerialPort` for real devices and by in-memory mocks for tests.
+/// Implemented by `SerialPort` for real devices and by in-memory mocks for tests.
 pub trait SerialTransport {
     fn write_all(&mut self, data: &[u8]) -> Result<(), String>;
     fn read_exact_timeout(&mut self, buf: &mut [u8], timeout: Duration) -> Result<(), String>;

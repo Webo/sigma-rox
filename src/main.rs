@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process;
 
-use crate::device::{discover_all, open_device};
+use crate::device::{discover_all, open_device, EXAMPLE_MOUNT, EXAMPLE_PORT};
 use crate::gpx::{from_gpx, to_gpx};
 use crate::model::{sport_name, ActivitySummary, DeviceModel, RouteSummary};
 
@@ -385,7 +385,7 @@ fn truncate(s: &str, max: usize) -> String {
 
 fn print_usage() {
     let bin = Path::new(&env::args().next().unwrap_or_else(|| "sigma-rox".into()))
-        .file_name()
+        .file_stem() // without the .exe on Windows
         .and_then(|s| s.to_str())
         .unwrap_or("sigma-rox")
         .to_string();
@@ -434,8 +434,8 @@ SETTINGS (ROX GPS 7.0):
                                         raw copy of each
 
 GLOBAL OPTIONS:
-    --port <path>       Use explicit USB serial port (e.g. /dev/cu.usbmodem14101)
-    --mount <dir>       Use explicit USB mass-storage mount (e.g. /Volumes/ROX_111)
+    --port <path>       Use explicit USB serial port (e.g. {EXAMPLE_PORT})
+    --mount <dir>       Use explicit USB mass-storage mount (e.g. {EXAMPLE_MOUNT})
     --model <model>     Override device model (rox11, rox7, rox10, rox111, rox4, rox2, rox12, idfree, idtri)
     -h, --help          Show this help
 

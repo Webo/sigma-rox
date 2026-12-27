@@ -1,10 +1,11 @@
-# Checks every push and merge request, and builds the program for macOS and Linux.
+# Checks every push and merge request, and builds the program for macOS, Linux and Windows.
 # A version tag such as v0.1.0 also publishes these builds as a GitLab release.
 #
 # The jobs install their own pinned tools into .tools (cached), so they run on a shell runner as
-# well as on a Docker runner. Both need Linux.
+# well as on a Docker runner. Both need Linux. Only test-windows runs on Windows, on a shell runner
+# with the tag "windows", and needs no tools there.
 
-stages: [test, package, release]
+stages: [test, package, verify, release]
 
 workflow:
   rules:
@@ -41,6 +42,7 @@ test:
     - cargo fmt --check
     - cargo clippy --locked --all-targets --target x86_64-unknown-linux-musl -- -D warnings
     - cargo clippy --locked --all-targets --target aarch64-apple-darwin -- -D warnings
+    - cargo clippy --locked --all-targets --target x86_64-pc-windows-gnu -- -D warnings
     - cargo-zigbuild test --locked --target "$(uname -m)-unknown-linux-musl"
 
 package:
@@ -56,6 +58,8 @@ package:
         NAME: linux-x86_64
       - TARGET: aarch64-unknown-linux-musl
         NAME: linux-arm64
+      - TARGET: x86_64-pc-windows-gnu
+        NAME: windows-x86_64
   script:
     # Zig has no macOS frameworks; ci/macos lists the few functions of them that are used.
     - case "$TARGET" in *-apple-darwin) export RUSTFLAGS="-C link-arg=-F$CI_PROJECT_DIR/ci/macos" ;; esac
@@ -65,12 +69,42 @@ package:
     - VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
     - PACKAGE="sigma-rox-$VERSION-$NAME"
     - mkdir -p "dist/$PACKAGE"
-    - cp "target/$TARGET/release/sigma-rox" README.md LICENSE "dist/$PACKAGE/"
-    - tar -czf "dist/$PACKAGE.tar.gz" -C dist "$PACKAGE"
+    - |
+      case "$TARGET" in
+        *-windows-*)
+          cp "target/$TARGET/release/sigma-rox.exe" README.md LICENSE "dist/$PACKAGE/"
+          (cd dist && python3 -m zipfile -c "$PACKAGE.zip" "$PACKAGE")
+          # The tests too, for test-windows.
+          cargo-zigbuild test --no-run --locked --target "$TARGET"
+          mkdir windows-tests
+          cp "target/$TARGET"/debug/deps/sigma_rox-*.exe windows-tests/sigma-rox-tests.exe
+          ;;
+        *)
+          cp "target/$TARGET/release/sigma-rox" README.md LICENSE "dist/$PACKAGE/"
+          tar -czf "dist/$PACKAGE.tar.gz" -C dist "$PACKAGE"
+          ;;
+      esac
   artifacts:
     name: "sigma-rox-$NAME-$CI_COMMIT_SHORT_SHA"
-    paths: [dist/*.tar.gz]
+    paths: [dist/*.tar.gz, dist/*.zip, windows-tests/*.exe]
     expire_in: 1 week
+
+# Runs the tests and the packaged program on Windows.
+test-windows:
+  stage: verify
+  tags: [windows]
+  needs:
+    - job: package
+      parallel:
+        matrix:
+          - TARGET: x86_64-pc-windows-gnu
+            NAME: windows-x86_64
+  script:
+    - windows-tests/sigma-rox-tests.exe
+    - Expand-Archive -Force dist/sigma-rox-*-windows-x86_64.zip unpacked
+    - $exe = (Get-ChildItem -Recurse unpacked -Filter sigma-rox.exe).FullName
+    - '& $exe --help'
+    - '& $exe scan'
 
 release:
   stage: release
