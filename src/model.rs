@@ -388,15 +388,12 @@ pub fn format_guid(b: &[u8; 16]) -> String {
 }
 
 pub fn parse_guid(s: &str) -> [u8; 16] {
-    let hex: Vec<u8> = s
-        .bytes()
-        .filter(|b| b.is_ascii_hexdigit())
-        .collect();
+    let hex: Vec<u8> = s.bytes().filter(|b| b.is_ascii_hexdigit()).collect();
     let mut out = [0u8; 16];
-    for i in 0..16 {
+    for (i, byte) in out.iter_mut().enumerate() {
         let hi = hex.get(i * 2).copied().map(hex_val).unwrap_or(0);
         let lo = hex.get(i * 2 + 1).copied().map(hex_val).unwrap_or(0);
-        out[i] = (hi << 4) | lo;
+        *byte = (hi << 4) | lo;
     }
     out
 }

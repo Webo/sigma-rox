@@ -25,7 +25,9 @@ impl Backup {
     fn read<T: SerialTransport>(client: &mut RoxV2Client<T>) -> Result<Self, String> {
         Ok(Self {
             settings: client.read_settings()?,
-            profiles: (1..=PROFILE_COUNT).map(|n| client.read_profile(n)).collect::<Result<_, _>>()?,
+            profiles: (1..=PROFILE_COUNT)
+                .map(|n| client.read_profile(n))
+                .collect::<Result<_, _>>()?,
         })
     }
 
@@ -54,7 +56,9 @@ impl Backup {
                 .find(|(k, _)| *k == key)
                 .and_then(|(_, hex)| from_hex(hex.trim()))
                 .filter(|b| b.len() == size)
-                .ok_or_else(|| format!("The backup is damaged: '{}' is missing or incomplete.", key))
+                .ok_or_else(|| {
+                    format!("The backup is damaged: '{}' is missing or incomplete.", key)
+                })
         };
         Ok(Self {
             settings: block("settings", SETTINGS_SIZE)?,
@@ -117,10 +121,9 @@ pub fn cmd_settings(opts: &GlobalOpts, args: &[String]) -> Result<(), String> {
     const USAGE: &str = "Usage: sigma-rox settings [set <name>=<value>...]";
     let changes: Vec<(&str, &str)> = match args.split_first() {
         None => Vec::new(),
-        Some((set, rest)) if set == "set" && !rest.is_empty() => rest
-            .iter()
-            .map(|a| a.split_once('=').ok_or(USAGE))
-            .collect::<Result<_, _>>()?,
+        Some((set, rest)) if set == "set" && !rest.is_empty() => {
+            rest.iter().map(|a| a.split_once('=').ok_or(USAGE)).collect::<Result<_, _>>()?
+        }
         _ => return Err(USAGE.into()),
     };
     // Find mistakes before talking to the device.
@@ -186,7 +189,10 @@ pub fn cmd_pages(opts: &GlobalOpts, args: &[String]) -> Result<(), String> {
     let profile_no: u8 = profile_no.parse().map_err(|_| USAGE)?;
     let page: usize = page.parse().map_err(|_| USAGE)?;
     if !(1..=PROFILE_COUNT).contains(&profile_no) || !(1..=PAGE_COUNT).contains(&page) {
-        return Err(format!("There are profiles 1 to {} with pages 1 to {}.", PROFILE_COUNT, PAGE_COUNT));
+        return Err(format!(
+            "There are profiles 1 to {} with pages 1 to {}.",
+            PROFILE_COUNT, PAGE_COUNT
+        ));
     }
     let apply = |profile: &mut [u8]| match &change {
         Some((layout, values)) => change_page(profile, page, *layout, values),
@@ -227,7 +233,7 @@ fn to_hex(bytes: &[u8]) -> String {
 }
 
 fn from_hex(s: &str) -> Option<Vec<u8>> {
-    if !s.is_ascii() || s.len() % 2 != 0 {
+    if !s.is_ascii() || !s.len().is_multiple_of(2) {
         return None;
     }
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()

@@ -43,11 +43,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
 
-    let mut opts = GlobalOpts {
-        port: None,
-        mount: None,
-        model: None,
-    };
+    let mut opts = GlobalOpts { port: None, mount: None, model: None };
     let mut positional = Vec::new();
     let mut i = 0;
 
@@ -55,18 +51,12 @@ fn run() -> Result<(), String> {
     while i < raw_args.len() {
         match raw_args[i].as_str() {
             "--port" => {
-                let val = raw_args
-                    .get(i + 1)
-                    .ok_or("Missing value for --port")?
-                    .clone();
+                let val = raw_args.get(i + 1).ok_or("Missing value for --port")?.clone();
                 opts.port = Some(val);
                 i += 2;
             }
             "--mount" => {
-                let val = raw_args
-                    .get(i + 1)
-                    .ok_or("Missing value for --mount")?
-                    .clone();
+                let val = raw_args.get(i + 1).ok_or("Missing value for --mount")?.clone();
                 opts.mount = Some(val);
                 i += 2;
             }
@@ -126,7 +116,7 @@ fn cmd_scan() -> Result<(), String> {
         println!("Supported Mass-Storage models: ROX 11.1 EVO, ROX 4.0, ROX 2.0, ROX 12.0 SPORT, iD.FREE, iD.TRI");
         return Ok(());
     }
-    println!("{:<24} {:<14} {:<34} {}", "MODEL", "TRANSPORT", "PATH", "DETAILS");
+    println!("{:<24} {:<14} {:<34} DETAILS", "MODEL", "TRANSPORT", "PATH");
     for d in devices {
         println!(
             "{:<24} {:<14} {:<34} {}",
@@ -240,14 +230,18 @@ fn cmd_download(opts: &GlobalOpts, args: &[String]) -> Result<(), String> {
 
     if target.eq_ignore_ascii_case("all") {
         let out_dir = output.unwrap_or_else(|| PathBuf::from("."));
-        fs::create_dir_all(&out_dir)
-            .map_err(|e| format!("Failed to create output directory {}: {}", out_dir.display(), e))?;
+        fs::create_dir_all(&out_dir).map_err(|e| {
+            format!("Failed to create output directory {}: {}", out_dir.display(), e)
+        })?;
         if routes.is_empty() {
             println!("No routes on device.");
             return Ok(());
         }
         for summary in &routes {
-            eprintln!("Downloading [{}] '{}' ({} pts)...", summary.id, summary.name, summary.point_count);
+            eprintln!(
+                "Downloading [{}] '{}' ({} pts)...",
+                summary.id, summary.name, summary.point_count
+            );
             let route = dev.download_route(summary)?;
             let filename = format!("{}.gpx", safe_stem(&route.name, &summary.id));
             let dest = out_dir.join(filename);
@@ -258,15 +252,12 @@ fn cmd_download(opts: &GlobalOpts, args: &[String]) -> Result<(), String> {
         return Ok(());
     }
 
-    let summary = routes
-        .iter()
-        .find(|r| r.id == target || r.name.eq_ignore_ascii_case(&target))
-        .ok_or_else(|| format!("Route '{}' not found on device. Run `sigma-rox list` to see IDs.", target))?;
+    let summary =
+        routes.iter().find(|r| r.id == target || r.name.eq_ignore_ascii_case(&target)).ok_or_else(
+            || format!("Route '{}' not found on device. Run `sigma-rox list` to see IDs.", target),
+        )?;
 
-    eprintln!(
-        "Downloading [{}] '{}' ({} pts)...",
-        summary.id, summary.name, summary.point_count
-    );
+    eprintln!("Downloading [{}] '{}' ({} pts)...", summary.id, summary.name, summary.point_count);
     let route = dev.download_route(summary)?;
     let gpx_xml = to_gpx(&route);
 
@@ -275,8 +266,7 @@ fn cmd_download(opts: &GlobalOpts, args: &[String]) -> Result<(), String> {
         Some(p) => p,
         None => PathBuf::from(format!("{}.gpx", safe_stem(&route.name, &summary.id))),
     };
-    fs::write(&dest, gpx_xml)
-        .map_err(|e| format!("Failed to write {}: {}", dest.display(), e))?;
+    fs::write(&dest, gpx_xml).map_err(|e| format!("Failed to write {}: {}", dest.display(), e))?;
     println!(
         "Saved '{}' ({} points, {} waypoints) -> {}",
         route.name,
@@ -306,9 +296,8 @@ fn cmd_upload(opts: &GlobalOpts, args: &[String]) -> Result<(), String> {
             }
             "--max-points" => {
                 let v = args.get(i + 1).ok_or("Missing value for --max-points")?;
-                let n: usize = v
-                    .parse()
-                    .map_err(|_| format!("Invalid --max-points value '{}'", v))?;
+                let n: usize =
+                    v.parse().map_err(|_| format!("Invalid --max-points value '{}'", v))?;
                 max_points_override = Some(n);
                 i += 2;
             }
@@ -320,11 +309,10 @@ fn cmd_upload(opts: &GlobalOpts, args: &[String]) -> Result<(), String> {
         }
     }
 
-    let input = input.ok_or("Usage: sigma-rox upload <file.gpx> [--name <name>] [--desc <desc>] [--max-points <n>]")?;
-    let fallback_name = input
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("Route");
+    let input = input.ok_or(
+        "Usage: sigma-rox upload <file.gpx> [--name <name>] [--desc <desc>] [--max-points <n>]",
+    )?;
+    let fallback_name = input.file_stem().and_then(|s| s.to_str()).unwrap_or("Route");
     let xml = fs::read_to_string(&input)
         .map_err(|e| format!("Failed to read {}: {}", input.display(), e))?;
     let mut route = from_gpx(&xml, fallback_name)?;
@@ -365,9 +353,7 @@ fn cmd_upload(opts: &GlobalOpts, args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_delete(opts: &GlobalOpts, args: &[String]) -> Result<(), String> {
-    let id = args
-        .first()
-        .ok_or("Usage: sigma-rox delete <route-id>")?;
+    let id = args.first().ok_or("Usage: sigma-rox delete <route-id>")?;
     let mut dev = opts.open()?;
     dev.delete_route(id)?;
     println!("Deleted route '{}'.", id);
@@ -377,13 +363,7 @@ fn cmd_delete(opts: &GlobalOpts, args: &[String]) -> Result<(), String> {
 fn safe_stem(name: &str, fallback: &str) -> String {
     let cleaned: String = name
         .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
         .collect();
     let trimmed = cleaned.trim_matches('_');
     if trimmed.is_empty() {

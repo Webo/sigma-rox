@@ -59,8 +59,8 @@ pub fn decode_log_header(buf: &[u8], number: usize) -> Result<ActivitySummary, S
             minute: buf[46],
             second: buf[47],
         },
-        duration_s: u32_at(56) / 10,             // stored in 1/10 s
-        distance_m: u32_at(64) as f64 / 100.0,   // stored in cm
+        duration_s: u32_at(56) / 10,           // stored in 1/10 s
+        distance_m: u32_at(64) as f64 / 100.0, // stored in cm
         avg_speed_kmh: u16_at(100) as f64 / 100.0,
         max_speed_kmh: u16_at(102) as f64 / 100.0,
         ascent_m: u32_at(112),
@@ -253,7 +253,9 @@ pub mod tests {
         b[92..96].copy_from_slice(&1_300_025u32.to_le_bytes());
         b[104..106].copy_from_slice(&1170u16.to_le_bytes());
         b[124..128].copy_from_slice(&800u32.to_le_bytes());
-        for (at, v) in [(120, 210), (122, 340), (128, 205), (134, -5), (136, -14), (138, 4), (140, 12)] {
+        for (at, v) in
+            [(120, 210), (122, 340), (128, 205), (134, -5), (136, -14), (138, 4), (140, 12)]
+        {
             b[at..at + 2].copy_from_slice(&(v as i16).to_le_bytes());
         }
         b

@@ -40,32 +40,21 @@ pub struct Rox10Client<T: SerialTransport> {
 
 impl<T: SerialTransport> Rox10Client<T> {
     pub fn new(transport: T, port_name: String) -> Self {
-        Self {
-            transport,
-            port_name,
-            pace_delay: CHUNK_PACE_DELAY,
-        }
+        Self { transport, port_name, pace_delay: CHUNK_PACE_DELAY }
     }
 
     pub fn ping(&mut self) -> Result<(), String> {
         let rx = exchange(&mut self.transport, &[CMD_PING], RX_PING_LEN, DEFAULT_TIMEOUT)?;
         if rx[0] != CMD_PING {
-            return Err(format!(
-                "Unexpected ROX 10.0 ping response: 0x{:02X}",
-                rx[0]
-            ));
+            return Err(format!("Unexpected ROX 10.0 ping response: 0x{:02X}", rx[0]));
         }
         Ok(())
     }
 
     pub fn device_info(&mut self) -> Result<DeviceInfo, String> {
         self.ping()?;
-        let rx = exchange(
-            &mut self.transport,
-            &[CMD_UNIT_INFO],
-            RX_UNIT_INFO_LEN,
-            DEFAULT_TIMEOUT,
-        )?;
+        let rx =
+            exchange(&mut self.transport, &[CMD_UNIT_INFO], RX_UNIT_INFO_LEN, DEFAULT_TIMEOUT)?;
         let payload = &rx[3..rx.len() - 1];
         // Verified from Rox100DSHandler.decodeUnitInformation:
         // serialNumber = payload[26..38] (12 bytes), softwareRevision = payload[42..59] (17 bytes).
@@ -93,11 +82,7 @@ impl<T: SerialTransport> Rox10Client<T> {
 
         while remaining > 0 {
             let batch = remaining.min(HEADERS_PER_BATCH);
-            let cmd = if first {
-                CMD_GET_TRACK_HEADER_FIRST
-            } else {
-                CMD_GET_TRACK_HEADER_NEXT
-            };
+            let cmd = if first { CMD_GET_TRACK_HEADER_FIRST } else { CMD_GET_TRACK_HEADER_NEXT };
             first = false;
             let rx_len = 3 + batch * TRACK_HEADER_SIZE + 1;
             let hdr_rx = exchange(&mut self.transport, &[cmd], rx_len, DEFAULT_TIMEOUT)?;
@@ -170,11 +155,7 @@ impl<T: SerialTransport> Rox10Client<T> {
 
         let chunk_byte_len = TRACK_POINTS_PER_CHUNK * TRACK_POINT_SIZE;
         for (idx, chunk) in all_point_bytes.chunks(chunk_byte_len).enumerate() {
-            let cmd = if idx == 0 {
-                CMD_SET_TRACK_FIRST
-            } else {
-                CMD_SET_TRACK_NEXT
-            };
+            let cmd = if idx == 0 { CMD_SET_TRACK_FIRST } else { CMD_SET_TRACK_NEXT };
             let mut payload = Vec::with_capacity(1 + TRACK_HEADER_SIZE + chunk.len());
             payload.push(cmd);
             payload.extend_from_slice(&header);
@@ -190,9 +171,8 @@ impl<T: SerialTransport> Rox10Client<T> {
     }
 
     pub fn delete_route(&mut self, id: &str) -> Result<(), String> {
-        let download_id: u16 = id
-            .parse()
-            .map_err(|_| format!("Invalid ROX 10.0 route ID '{}'", id))?;
+        let download_id: u16 =
+            id.parse().map_err(|_| format!("Invalid ROX 10.0 route ID '{}'", id))?;
         let count_le = 1u16.to_le_bytes();
         let id_le = download_id.to_le_bytes();
         let rx = exchange(
@@ -202,10 +182,7 @@ impl<T: SerialTransport> Rox10Client<T> {
             DEFAULT_TIMEOUT,
         )?;
         if rx[0] != CMD_DELETE_TRACKS {
-            return Err(format!(
-                "Unexpected ROX 10.0 delete response byte: 0x{:02X}",
-                rx[0]
-            ));
+            return Err(format!("Unexpected ROX 10.0 delete response byte: 0x{:02X}", rx[0]));
         }
         Ok(())
     }

@@ -5,22 +5,18 @@ use crate::time::format_utc;
 pub fn to_gpx(route: &Route) -> String {
     let mut out = String::with_capacity(route.points.len() * 80 + 512);
     out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-    out.push_str("<gpx version=\"1.1\" creator=\"sigma-rox\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n");
+    out.push_str(
+        "<gpx version=\"1.1\" creator=\"sigma-rox\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n",
+    );
     out.push_str("  <metadata>\n");
     out.push_str(&format!("    <name>{}</name>\n", escape_xml(&route.name)));
     if !route.description.is_empty() {
-        out.push_str(&format!(
-            "    <desc>{}</desc>\n",
-            escape_xml(&route.description)
-        ));
+        out.push_str(&format!("    <desc>{}</desc>\n", escape_xml(&route.description)));
     }
     out.push_str("  </metadata>\n");
 
     for wp in &route.waypoints {
-        out.push_str(&format!(
-            "  <wpt lat=\"{:.6}\" lon=\"{:.6}\">\n",
-            wp.lat, wp.lon
-        ));
+        out.push_str(&format!("  <wpt lat=\"{:.6}\" lon=\"{:.6}\">\n", wp.lat, wp.lon));
         if !wp.name.is_empty() {
             out.push_str(&format!("    <name>{}</name>\n", escape_xml(&wp.name)));
         }
@@ -30,10 +26,7 @@ pub fn to_gpx(route: &Route) -> String {
     out.push_str("  <trk>\n");
     out.push_str(&format!("    <name>{}</name>\n", escape_xml(&route.name)));
     if !route.description.is_empty() {
-        out.push_str(&format!(
-            "    <desc>{}</desc>\n",
-            escape_xml(&route.description)
-        ));
+        out.push_str(&format!("    <desc>{}</desc>\n", escape_xml(&route.description)));
     }
     out.push_str("    <trkseg>\n");
     for pt in &route.points {
@@ -194,12 +187,7 @@ fn parse_point_elements(xml: &str, tag: &str, out: &mut Vec<RoutePoint>) -> Resu
             pos = gt + 1;
         }
 
-        out.push(RoutePoint {
-            lat,
-            lon,
-            altitude_m,
-            waypoint_index: 0,
-        });
+        out.push(RoutePoint { lat, lon, altitude_m, waypoint_index: 0 });
     }
     Ok(())
 }
@@ -244,13 +232,7 @@ fn parse_waypoints(xml: &str, out: &mut Vec<Waypoint>) -> Result<(), String> {
         }
 
         let idx = (out.len() + 1) as u16;
-        out.push(Waypoint {
-            lat,
-            lon,
-            name,
-            category_id: 0,
-            index: idx,
-        });
+        out.push(Waypoint { lat, lon, name, category_id: 0, index: idx });
     }
     Ok(())
 }

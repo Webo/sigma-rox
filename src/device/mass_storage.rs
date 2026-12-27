@@ -90,21 +90,11 @@ impl MassStorageDevice {
 
         let mut summaries = Vec::new();
         for path in entries {
-            let fname = path
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or_default()
-                .to_string();
-            let stem = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or(&fname);
+            let fname = path.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or(&fname);
             let route = read_route_file(&path, stem)?;
-            let (start_lat, start_lon) = route
-                .points
-                .first()
-                .map(|p| (p.lat, p.lon))
-                .unwrap_or((0.0, 0.0));
+            let (start_lat, start_lon) =
+                route.points.first().map(|p| (p.lat, p.lon)).unwrap_or((0.0, 0.0));
             summaries.push(RouteSummary {
                 id: fname,
                 name: route.name,
@@ -126,7 +116,11 @@ impl MassStorageDevice {
     pub fn download_route(&self, id: &str) -> Result<Route, String> {
         let path = self.tracks_dir().join(id);
         if !path.is_file() {
-            return Err(format!("Route file '{}' not found in {}", id, self.tracks_dir().display()));
+            return Err(format!(
+                "Route file '{}' not found in {}",
+                id,
+                self.tracks_dir().display()
+            ));
         }
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or(id);
         let mut route = read_route_file(&path, stem)?;
@@ -160,8 +154,7 @@ impl MassStorageDevice {
         if !path.is_file() {
             return Err(format!("Route file '{}' not found", path.display()));
         }
-        fs::remove_file(&path)
-            .map_err(|e| format!("Failed to delete {}: {}", path.display(), e))
+        fs::remove_file(&path).map_err(|e| format!("Failed to delete {}: {}", path.display(), e))
     }
 }
 
@@ -176,8 +169,8 @@ fn read_route_file(path: &Path, stem: &str) -> Result<Route, String> {
             .map_err(|e| format!("Failed to read {}: {}", path.display(), e))?;
         from_gpx(&xml, stem)
     } else {
-        let bytes = fs::read(path)
-            .map_err(|e| format!("Failed to read {}: {}", path.display(), e))?;
+        let bytes =
+            fs::read(path).map_err(|e| format!("Failed to read {}: {}", path.display(), e))?;
         decode_course_fit(&bytes, stem)
     }
 }
@@ -211,10 +204,7 @@ pub fn discover_mass_storage_devices() -> Vec<DiscoveredMassStorage> {
                 continue;
             }
             if let Some(model) = detect_model_from_mount(&path) {
-                found.push(DiscoveredMassStorage {
-                    model,
-                    mount_path: path,
-                });
+                found.push(DiscoveredMassStorage { model, mount_path: path });
             }
         }
     }
@@ -225,10 +215,7 @@ pub fn discover_mass_storage_devices() -> Vec<DiscoveredMassStorage> {
 /// `MassStorageHandler.supportedMassStorageDevices`:
 /// `ROX_111`, `ROX_4`, `ROX_2`, `ROX12`, or `Device.fit` + `Tracks/`.
 pub fn detect_model_from_mount(path: &Path) -> Option<DeviceModel> {
-    let vol_name = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or_default();
+    let vol_name = path.file_name().and_then(|s| s.to_str()).unwrap_or_default();
     let upper = vol_name.to_ascii_uppercase();
     if upper == "ROX_111" || upper == "ROX 11.1 EVO" {
         return Some(DeviceModel::Rox111Evo);
@@ -257,13 +244,7 @@ pub fn detect_model_from_mount(path: &Path) -> Option<DeviceModel> {
 fn sanitize_filename(name: &str) -> String {
     let mut out: String = name
         .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
         .collect();
     while out.contains("__") {
         out = out.replace("__", "_");
@@ -283,10 +264,7 @@ mod tests {
 
     #[test]
     fn mass_storage_fit_roundtrip() {
-        let tmp = std::env::temp_dir().join(format!(
-            "sigma_rox_test_{}",
-            std::process::id()
-        ));
+        let tmp = std::env::temp_dir().join(format!("sigma_rox_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         let mount = tmp.join("ROX_111");
         fs::create_dir_all(&mount).unwrap();

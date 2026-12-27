@@ -6,7 +6,9 @@
 use std::thread;
 use std::time::Duration;
 
-use crate::model::{ActivitySummary, DeviceInfo, DeviceModel, LapRange, Route, RouteSummary, Waypoint};
+use crate::model::{
+    ActivitySummary, DeviceInfo, DeviceModel, LapRange, Route, RouteSummary, Waypoint,
+};
 use crate::protocol::activity_codec::{
     decode_log_header, RawActivity, LAP_SIZE, LOG_HEADER_SIZE_ROX11, LOG_HEADER_SIZE_ROX7,
     LOG_RECORD_SIZE_ROX11, LOG_RECORD_SIZE_ROX7,
@@ -65,12 +67,7 @@ pub struct RoxV2Client<T: SerialTransport> {
 
 impl<T: SerialTransport> RoxV2Client<T> {
     pub fn new(transport: T, model: DeviceModel, port_name: String) -> Self {
-        Self {
-            transport,
-            model,
-            port_name,
-            pace_delay: CHUNK_PACE_DELAY,
-        }
+        Self { transport, model, port_name, pace_delay: CHUNK_PACE_DELAY }
     }
 
     #[cfg(test)]
@@ -92,12 +89,8 @@ impl<T: SerialTransport> RoxV2Client<T> {
 
     pub fn device_info(&mut self) -> Result<DeviceInfo, String> {
         self.ping()?;
-        let rx = exchange(
-            &mut self.transport,
-            &[CMD_UNIT_INFO],
-            RX_UNIT_INFO_LEN,
-            DEFAULT_TIMEOUT,
-        )?;
+        let rx =
+            exchange(&mut self.transport, &[CMD_UNIT_INFO], RX_UNIT_INFO_LEN, DEFAULT_TIMEOUT)?;
         // Strip 3-byte frame header and trailing 1-byte checksum.
         let payload = &rx[3..rx.len() - 1];
         // Verified from Rox110DSHandler.decodeUnitInformation:
@@ -338,10 +331,8 @@ impl<T: SerialTransport> RoxV2Client<T> {
     }
 
     pub fn download_route(&mut self, summary: &RouteSummary) -> Result<Route, String> {
-        let download_id: u16 = summary
-            .id
-            .parse()
-            .map_err(|_| format!("Invalid ROX route ID '{}'", summary.id))?;
+        let download_id: u16 =
+            summary.id.parse().map_err(|_| format!("Invalid ROX route ID '{}'", summary.id))?;
         let id_le = download_id.to_le_bytes();
 
         let mut raw_points: Vec<u8> = Vec::with_capacity(summary.point_count * TRACK_POINT_SIZE);
@@ -450,11 +441,8 @@ impl<T: SerialTransport> RoxV2Client<T> {
 
         for (session, chunk) in all_point_bytes.chunks(chunk_byte_len).enumerate() {
             let is_last = session + 1 == total_chunks;
-            let session_word: u16 = if is_last {
-                (session as u16) | 0x8000
-            } else {
-                session as u16
-            };
+            let session_word: u16 =
+                if is_last { (session as u16) | 0x8000 } else { session as u16 };
             let sess_le = session_word.to_le_bytes();
 
             let mut payload = Vec::with_capacity(3 + TRACK_HEADER_SIZE + chunk.len());
@@ -463,12 +451,7 @@ impl<T: SerialTransport> RoxV2Client<T> {
             payload.extend_from_slice(&header);
             payload.extend_from_slice(chunk);
 
-            let rx = exchange(
-                &mut self.transport,
-                &payload,
-                RX_SET_TRACK_LEN,
-                DEFAULT_TIMEOUT,
-            )?;
+            let rx = exchange(&mut self.transport, &payload, RX_SET_TRACK_LEN, DEFAULT_TIMEOUT)?;
             let status = rx[3];
             match status {
                 5 if !is_last => {
@@ -499,15 +482,11 @@ impl<T: SerialTransport> RoxV2Client<T> {
 
             for (session, chunk) in wp_chunks.iter().enumerate() {
                 let is_last = session + 1 == wp_chunks.len();
-                let session_word: u16 = if is_last {
-                    (session as u16) | 0x8000
-                } else {
-                    session as u16
-                };
+                let session_word: u16 =
+                    if is_last { (session as u16) | 0x8000 } else { session as u16 };
                 let sess_le = session_word.to_le_bytes();
 
-                let mut payload =
-                    Vec::with_capacity(7 + chunk.len() * WAYPOINT_SIZE_V2);
+                let mut payload = Vec::with_capacity(7 + chunk.len() * WAYPOINT_SIZE_V2);
                 payload.push(CMD_SET_WAYPOINTS);
                 payload.extend_from_slice(&sess_le);
                 payload.extend_from_slice(&dl_le);
@@ -516,12 +495,8 @@ impl<T: SerialTransport> RoxV2Client<T> {
                     payload.extend_from_slice(&encode_waypoint_v2(wp, assigned_download_id));
                 }
 
-                let rx = exchange(
-                    &mut self.transport,
-                    &payload,
-                    RX_SET_WAYPOINT_LEN,
-                    DEFAULT_TIMEOUT,
-                )?;
+                let rx =
+                    exchange(&mut self.transport, &payload, RX_SET_WAYPOINT_LEN, DEFAULT_TIMEOUT)?;
                 let status = rx[3];
                 if !((status == 5 && !is_last) || (status == 0 && is_last)) {
                     return Err(format!(
@@ -538,9 +513,8 @@ impl<T: SerialTransport> RoxV2Client<T> {
     }
 
     pub fn delete_route(&mut self, id: &str) -> Result<(), String> {
-        let download_id: u16 = id
-            .parse()
-            .map_err(|_| format!("Invalid numeric route ID '{}'", id))?;
+        let download_id: u16 =
+            id.parse().map_err(|_| format!("Invalid numeric route ID '{}'", id))?;
         let id_le = download_id.to_le_bytes();
         let rx = exchange(
             &mut self.transport,
@@ -565,9 +539,12 @@ pub mod tests {
     use crate::protocol::frame::{is_valid_checksum, xor_checksum};
     use std::collections::VecDeque;
 
+    /// Route ID, header, points and waypoints.
+    type StoredTrack = (u16, [u8; TRACK_HEADER_SIZE], Vec<u8>, Vec<[u8; WAYPOINT_SIZE_V2]>);
+
     pub struct MockRox11 {
         rx_queue: VecDeque<u8>,
-        stored: Vec<(u16, [u8; TRACK_HEADER_SIZE], Vec<u8>, Vec<[u8; WAYPOINT_SIZE_V2]>)>,
+        stored: Vec<StoredTrack>,
         in_progress_pts: Vec<u8>,
         in_progress_hdr: Option<[u8; TRACK_HEADER_SIZE]>,
         in_progress_wps: Vec<[u8; WAYPOINT_SIZE_V2]>,
@@ -714,7 +691,8 @@ pub mod tests {
                     let start = chunk_idx * chunk_sz;
                     let end = (start + chunk_sz).min(item.2.len());
                     let is_last = end == item.2.len();
-                    let flags: u16 = if is_last { (chunk_idx as u16) | 0x8000 } else { chunk_idx as u16 };
+                    let flags: u16 =
+                        if is_last { (chunk_idx as u16) | 0x8000 } else { chunk_idx as u16 };
                     let mut body = Vec::new();
                     body.extend_from_slice(&flags.to_le_bytes());
                     body.extend_from_slice(&item.1);
@@ -799,10 +777,9 @@ pub mod tests {
     #[test]
     fn lists_activities_on_rox7_and_rox11() {
         use crate::protocol::activity_codec::tests::sample_header;
-        for (model, size) in [
-            (DeviceModel::Rox7, LOG_HEADER_SIZE_ROX7),
-            (DeviceModel::Rox11, LOG_HEADER_SIZE_ROX11),
-        ] {
+        for (model, size) in
+            [(DeviceModel::Rox7, LOG_HEADER_SIZE_ROX7), (DeviceModel::Rox11, LOG_HEADER_SIZE_ROX11)]
+        {
             let mut mock = MockRox11::new();
             // More than 255 logs exercises the 16-bit count and index.
             mock.logs = vec![sample_header(size); 300];

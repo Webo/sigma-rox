@@ -223,16 +223,9 @@ impl SerialTransport for PosixSerialPort {
                     buf.len()
                 ));
             }
-            let rem_ms = deadline
-                .duration_since(now)
-                .as_millis()
-                .min(i32::MAX as u128) as c_int;
+            let rem_ms = deadline.duration_since(now).as_millis().min(i32::MAX as u128) as c_int;
 
-            let mut pfd = PollFd {
-                fd: self.fd,
-                events: sys::POLLIN,
-                revents: 0,
-            };
+            let mut pfd = PollFd { fd: self.fd, events: sys::POLLIN, revents: 0 };
             let pr = unsafe { poll(&mut pfd, 1, rem_ms) };
             if pr < 0 {
                 let err = io::Error::last_os_error();
@@ -250,15 +243,12 @@ impl SerialTransport for PosixSerialPort {
             }
 
             let n = unsafe {
-                read(
-                    self.fd,
-                    buf[received..].as_mut_ptr() as *mut c_void,
-                    buf.len() - received,
-                )
+                read(self.fd, buf[received..].as_mut_ptr() as *mut c_void, buf.len() - received)
             };
             if n < 0 {
                 let err = io::Error::last_os_error();
-                if err.kind() == io::ErrorKind::Interrupted || err.kind() == io::ErrorKind::WouldBlock
+                if err.kind() == io::ErrorKind::Interrupted
+                    || err.kind() == io::ErrorKind::WouldBlock
                 {
                     continue;
                 }
@@ -344,11 +334,7 @@ pub fn discover_serial_devices() -> Vec<DiscoveredSerialDevice> {
             buffer_size: isize,
             encoding: u32,
         ) -> bool;
-        fn CFNumberGetValue(
-            number: CFNumberRef,
-            the_type: isize,
-            value_ptr: *mut c_void,
-        ) -> bool;
+        fn CFNumberGetValue(number: CFNumberRef, the_type: isize, value_ptr: *mut c_void) -> bool;
         fn CFRelease(cf: CFTypeRef);
         fn CFGetTypeID(cf: CFTypeRef) -> usize;
         fn CFStringGetTypeID() -> usize;
@@ -356,7 +342,11 @@ pub fn discover_serial_devices() -> Vec<DiscoveredSerialDevice> {
     }
 
     unsafe fn cf_str(s: &[u8]) -> CFStringRef {
-        CFStringCreateWithCString(ptr::null(), s.as_ptr() as *const c_char, K_CF_STRING_ENCODING_UTF8)
+        CFStringCreateWithCString(
+            ptr::null(),
+            s.as_ptr() as *const c_char,
+            K_CF_STRING_ENCODING_UTF8,
+        )
     }
 
     unsafe fn get_parent_u16(entry: IoRegistryEntry, key_cstr: &[u8]) -> Option<u16> {
@@ -364,7 +354,7 @@ pub fn discover_serial_devices() -> Vec<DiscoveredSerialDevice> {
         if key.is_null() {
             return None;
         }
-        let plane = b"IOService\0".as_ptr() as *const c_char;
+        let plane = c"IOService".as_ptr();
         let prop = IORegistryEntrySearchCFProperty(
             entry,
             plane,
@@ -379,7 +369,8 @@ pub fn discover_serial_devices() -> Vec<DiscoveredSerialDevice> {
         let mut out: Option<u16> = None;
         if CFGetTypeID(prop) == CFNumberGetTypeID() {
             let mut val: i32 = 0;
-            if CFNumberGetValue(prop, K_CF_NUMBER_SINT32_TYPE, &mut val as *mut i32 as *mut c_void) {
+            if CFNumberGetValue(prop, K_CF_NUMBER_SINT32_TYPE, &mut val as *mut i32 as *mut c_void)
+            {
                 out = Some(val as u16);
             }
         }
@@ -417,7 +408,7 @@ pub fn discover_serial_devices() -> Vec<DiscoveredSerialDevice> {
 
     let mut found = Vec::new();
     unsafe {
-        let matching = IOServiceMatching(b"IOSerialBSDClient\0".as_ptr() as *const c_char);
+        let matching = IOServiceMatching(c"IOSerialBSDClient".as_ptr());
         if matching.is_null() {
             return found;
         }
@@ -436,12 +427,7 @@ pub fn discover_serial_devices() -> Vec<DiscoveredSerialDevice> {
                 get_entry_string(service, b"IOCalloutDevice\0"),
             ) {
                 if let Some(model) = DeviceModel::from_vid_pid(vid, pid) {
-                    found.push(DiscoveredSerialDevice {
-                        model,
-                        port_path: path,
-                        vid,
-                        pid,
-                    });
+                    found.push(DiscoveredSerialDevice { model, port_path: path, vid, pid });
                 }
             }
             IOObjectRelease(service);
@@ -477,20 +463,16 @@ pub fn discover_serial_devices() -> Vec<DiscoveredSerialDevice> {
             let vid_path = cur.join("idVendor");
             let pid_path = cur.join("idProduct");
             if vid_path.is_file() && pid_path.is_file() {
-                if let (Ok(vs), Ok(ps)) = (fs::read_to_string(&vid_path), fs::read_to_string(&pid_path)) {
-                    if let (Ok(vid), Ok(pid)) = (
-                        u16::from_str_radix(vs.trim(), 16),
-                        u16::from_str_radix(ps.trim(), 16),
-                    ) {
+                if let (Ok(vs), Ok(ps)) =
+                    (fs::read_to_string(&vid_path), fs::read_to_string(&pid_path))
+                {
+                    if let (Ok(vid), Ok(pid)) =
+                        (u16::from_str_radix(vs.trim(), 16), u16::from_str_radix(ps.trim(), 16))
+                    {
                         if let Some(model) = DeviceModel::from_vid_pid(vid, pid) {
                             let port_path = format!("/dev/{}", name);
                             if Path::new(&port_path).exists() {
-                                found.push(DiscoveredSerialDevice {
-                                    model,
-                                    port_path,
-                                    vid,
-                                    pid,
-                                });
+                                found.push(DiscoveredSerialDevice { model, port_path, vid, pid });
                             }
                         }
                     }

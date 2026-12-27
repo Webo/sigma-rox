@@ -31,8 +31,10 @@ pub fn decode_track_header(buf: &[u8]) -> Result<RouteSummary, String> {
     let rating = buf[74];
     let description = decode_padded_latin1(&buf[75..246]);
     let point_count = u16::from_le_bytes([buf[246], buf[247]]) as usize;
-    let start_lat = i32::from_le_bytes([buf[248], buf[249], buf[250], buf[251]]) as f64 / 1_000_000.0;
-    let start_lon = i32::from_le_bytes([buf[252], buf[253], buf[254], buf[255]]) as f64 / 1_000_000.0;
+    let start_lat =
+        i32::from_le_bytes([buf[248], buf[249], buf[250], buf[251]]) as f64 / 1_000_000.0;
+    let start_lon =
+        i32::from_le_bytes([buf[252], buf[253], buf[254], buf[255]]) as f64 / 1_000_000.0;
 
     let mut guid_bytes = [0u8; 16];
     guid_bytes.copy_from_slice(&buf[256..272]);
@@ -122,19 +124,11 @@ pub fn decode_track_point(buf: &[u8]) -> Result<RoutePoint, String> {
     let lon = i32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]) as f64 / 1_000_000.0;
     // Signed altitude in meters (encoded as u16 LE, >50000 => negative via two's complement)
     let raw_alt = u16::from_le_bytes([buf[8], buf[9]]);
-    let altitude_m = if raw_alt > 50_000 {
-        (raw_alt as i32 - 65_536) as f64
-    } else {
-        raw_alt as f64
-    };
+    let altitude_m =
+        if raw_alt > 50_000 { (raw_alt as i32 - 65_536) as f64 } else { raw_alt as f64 };
     let waypoint_index = u16::from_le_bytes([buf[10], buf[11]]);
 
-    Ok(RoutePoint {
-        lat,
-        lon,
-        altitude_m,
-        waypoint_index,
-    })
+    Ok(RoutePoint { lat, lon, altitude_m, waypoint_index })
 }
 
 /// Encode a `RoutePoint` into a 12-byte Sigma ROX track point.
@@ -143,11 +137,7 @@ pub fn encode_track_point(pt: &RoutePoint) -> [u8; TRACK_POINT_SIZE] {
     let lat = (pt.lat * 1_000_000.0).round() as i32;
     let lon = (pt.lon * 1_000_000.0).round() as i32;
     let alt_i32 = pt.altitude_m.round().clamp(-15_000.0, 50_000.0) as i32;
-    let alt_u16 = if alt_i32 < 0 {
-        (alt_i32 + 65_536) as u16
-    } else {
-        alt_i32 as u16
-    };
+    let alt_u16 = if alt_i32 < 0 { (alt_i32 + 65_536) as u16 } else { alt_i32 as u16 };
     buf[0..4].copy_from_slice(&lat.to_le_bytes());
     buf[4..8].copy_from_slice(&lon.to_le_bytes());
     buf[8..10].copy_from_slice(&alt_u16.to_le_bytes());
@@ -166,13 +156,7 @@ pub fn decode_waypoint_v2(buf: &[u8]) -> Result<Waypoint, String> {
     let name = decode_padded_latin1(&buf[10..68]);
     let index = u16::from_le_bytes([buf[70], buf[71]]);
 
-    Ok(Waypoint {
-        lat,
-        lon,
-        name,
-        category_id,
-        index,
-    })
+    Ok(Waypoint { lat, lon, name, category_id, index })
 }
 
 /// Encode a `Waypoint` into a 72-byte ROX 7.0 / ROX 11.0 waypoint record.
@@ -191,16 +175,8 @@ pub fn encode_waypoint_v2(wp: &Waypoint, download_id: u16) -> [u8; WAYPOINT_SIZE
 }
 
 pub fn decode_padded_latin1(bytes: &[u8]) -> String {
-    let end = bytes
-        .iter()
-        .position(|&b| b == 0)
-        .unwrap_or(bytes.len());
-    bytes[..end]
-        .iter()
-        .map(|&b| b as char)
-        .collect::<String>()
-        .trim()
-        .to_string()
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    bytes[..end].iter().map(|&b| b as char).collect::<String>().trim().to_string()
 }
 
 pub fn encode_padded_latin1(dst: &mut [u8], s: &str) {

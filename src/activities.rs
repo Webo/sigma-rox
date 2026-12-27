@@ -264,9 +264,19 @@ pub fn cmd_show(opts: &GlobalOpts, args: &[String]) -> Result<(), String> {
 
     println!("Activity {}: {}, {}", number, sport_name(a.sport_id), a.start);
     let row = |name: &str, value: String| println!("  {:<16}{}", name, value);
-    row("Riding time", format!("{} h ({} h with pauses)", format_duration(a.duration_s), format_duration(a.elapsed_s)));
+    row(
+        "Riding time",
+        format!(
+            "{} h ({} h with pauses)",
+            format_duration(a.duration_s),
+            format_duration(a.elapsed_s)
+        ),
+    );
     row("Distance", format!("{:.2} km", a.distance_m / 1000.0));
-    row("Speed", format!("{:.1} km/h average, {:.1} km/h maximum", a.avg_speed_kmh, a.max_speed_kmh));
+    row(
+        "Speed",
+        format!("{:.1} km/h average, {:.1} km/h maximum", a.avg_speed_kmh, a.max_speed_kmh),
+    );
     row("Calories", format!("{} kcal", a.calories));
     row("Ascent, descent", format!("{} m up, {} m down", a.ascent_m, a.descent_m));
     row("Altitude", format!("{} m average, {} m maximum", a.avg_altitude_m, a.max_altitude_m));
@@ -563,7 +573,8 @@ mod tests {
         let good = fs::read(&path).unwrap();
         fs::write(&path, &good[..good.len() - 1]).unwrap();
         assert!(clear(&mut c, &dir, &mut "delete 2".as_bytes()).is_err());
-        let mut other = read_raw(&dir.join(filename(&c.activity(1).unwrap(), Format::Raw))).unwrap();
+        let mut other =
+            read_raw(&dir.join(filename(&c.activity(1).unwrap(), Format::Raw))).unwrap();
         other.header[47] = 2;
         fs::write(&path, other.to_bytes()).unwrap();
         assert!(clear(&mut c, &dir, &mut "delete 2".as_bytes()).is_err());

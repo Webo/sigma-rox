@@ -93,26 +93,82 @@ const TIME_ZONE_BYTE: usize = 48;
 /// Zones by the number the device stores. After these come plain offsets, see `OFFSETS`.
 /// Spelling follows the device's menu, except for obvious typos.
 const TIME_ZONES: &[(&str, &str)] = &[
-    ("Almaty", "+06:00"), ("Athens", "+02:00"), ("Auckland", "+12:00"), ("Azores", "-01:00"),
-    ("Baghdad", "+03:00"), ("Baku", "+04:00"), ("Bangkok", "+07:00"), ("Beijing", "+08:00"),
-    ("Berlin", "+01:00"), ("Bern", "+01:00"), ("Brasilia", "-03:00"), ("Brussels", "+01:00"),
-    ("Budapest", "+01:00"), ("BuenosAires", "-03:00"), ("Cairo", "+02:00"), ("Canberra", "+10:00"),
-    ("CapeVerde", "-01:00"), ("Caracas", "-04:00"), ("Chennai", "+05:30"), ("Copenhagen", "+01:00"),
-    ("Darwin", "+09:30"), ("Dublin", "+00:00"), ("Edinburgh", "+00:00"), ("Fiji", "+12:00"),
-    ("Georgetown", "-03:00"), ("Greenland", "-03:00"), ("Guam", "+10:00"), ("Hanoi", "+07:00"),
-    ("HongKong", "+08:00"), ("Islamabad", "+05:00"), ("Istanbul", "+02:00"), ("Jakarta", "+07:00"),
-    ("Jerusalem", "+02:00"), ("Kabul", "+04:30"), ("Karachi", "+05:00"), ("Kuwait", "+03:00"),
-    ("Lima", "-05:00"), ("Lisbon", "+00:00"), ("London", "+00:00"), ("Madrid", "+01:00"),
-    ("Magadan", "+11:00"), ("Melbourne", "+10:00"), ("Mexico", "-06:00"), ("Mid-Atlantic", "-02:00"),
-    ("Monrovia", "+00:00"), ("Moscow", "+03:00"), ("Mumbai", "+05:30"), ("Muscat", "+04:00"),
-    ("Newfoundland", "-03:30"), ("Paris", "+01:00"), ("Prague", "+01:00"), ("Quito", "-05:00"),
-    ("Rome", "+01:00"), ("Samoa", "-11:00"), ("Santiago", "-04:00"), ("Seoul", "+09:00"),
-    ("Singapore", "+08:00"), ("SolomonIslands", "+11:00"), ("Sydney", "+10:00"), ("Taipei", "+08:00"),
-    ("Tashkent", "+05:00"), ("Tehran", "+03:30"), ("Tokyo", "+09:00"), ("US-Alaska", "-09:00"),
-    ("US-Arizona", "-07:00"), ("US-Atlantic", "-04:00"), ("US-Central", "-06:00"),
-    ("US-Eastern", "-05:00"), ("US-Hawaii", "-10:00"), ("US-Mountain", "-07:00"),
-    ("US-Pacific", "-08:00"), ("Vienna", "+01:00"), ("Vladivostok", "+10:00"),
-    ("Wellington", "+12:00"), ("Yangon", "+06:30"), ("Yerevan", "+04:00"),
+    ("Almaty", "+06:00"),
+    ("Athens", "+02:00"),
+    ("Auckland", "+12:00"),
+    ("Azores", "-01:00"),
+    ("Baghdad", "+03:00"),
+    ("Baku", "+04:00"),
+    ("Bangkok", "+07:00"),
+    ("Beijing", "+08:00"),
+    ("Berlin", "+01:00"),
+    ("Bern", "+01:00"),
+    ("Brasilia", "-03:00"),
+    ("Brussels", "+01:00"),
+    ("Budapest", "+01:00"),
+    ("BuenosAires", "-03:00"),
+    ("Cairo", "+02:00"),
+    ("Canberra", "+10:00"),
+    ("CapeVerde", "-01:00"),
+    ("Caracas", "-04:00"),
+    ("Chennai", "+05:30"),
+    ("Copenhagen", "+01:00"),
+    ("Darwin", "+09:30"),
+    ("Dublin", "+00:00"),
+    ("Edinburgh", "+00:00"),
+    ("Fiji", "+12:00"),
+    ("Georgetown", "-03:00"),
+    ("Greenland", "-03:00"),
+    ("Guam", "+10:00"),
+    ("Hanoi", "+07:00"),
+    ("HongKong", "+08:00"),
+    ("Islamabad", "+05:00"),
+    ("Istanbul", "+02:00"),
+    ("Jakarta", "+07:00"),
+    ("Jerusalem", "+02:00"),
+    ("Kabul", "+04:30"),
+    ("Karachi", "+05:00"),
+    ("Kuwait", "+03:00"),
+    ("Lima", "-05:00"),
+    ("Lisbon", "+00:00"),
+    ("London", "+00:00"),
+    ("Madrid", "+01:00"),
+    ("Magadan", "+11:00"),
+    ("Melbourne", "+10:00"),
+    ("Mexico", "-06:00"),
+    ("Mid-Atlantic", "-02:00"),
+    ("Monrovia", "+00:00"),
+    ("Moscow", "+03:00"),
+    ("Mumbai", "+05:30"),
+    ("Muscat", "+04:00"),
+    ("Newfoundland", "-03:30"),
+    ("Paris", "+01:00"),
+    ("Prague", "+01:00"),
+    ("Quito", "-05:00"),
+    ("Rome", "+01:00"),
+    ("Samoa", "-11:00"),
+    ("Santiago", "-04:00"),
+    ("Seoul", "+09:00"),
+    ("Singapore", "+08:00"),
+    ("SolomonIslands", "+11:00"),
+    ("Sydney", "+10:00"),
+    ("Taipei", "+08:00"),
+    ("Tashkent", "+05:00"),
+    ("Tehran", "+03:30"),
+    ("Tokyo", "+09:00"),
+    ("US-Alaska", "-09:00"),
+    ("US-Arizona", "-07:00"),
+    ("US-Atlantic", "-04:00"),
+    ("US-Central", "-06:00"),
+    ("US-Eastern", "-05:00"),
+    ("US-Hawaii", "-10:00"),
+    ("US-Mountain", "-07:00"),
+    ("US-Pacific", "-08:00"),
+    ("Vienna", "+01:00"),
+    ("Vladivostok", "+10:00"),
+    ("Wellington", "+12:00"),
+    ("Yangon", "+06:30"),
+    ("Yerevan", "+04:00"),
 ];
 /// Plain offsets from -14:00 to +14:00 in half-hour steps follow the named zones.
 const OFFSETS: u8 = 57;
@@ -323,7 +379,12 @@ pub fn change_page(
             .find(|f| f.1.eq_ignore_ascii_case(value))
             .ok_or_else(|| format!("Unknown value '{}'.\n{}", value, page_help()))?;
         if LARGE_FUNCTIONS.contains(id) && field != 'W' {
-            return Err(format!("'{}' doesn't fit into field {} of layout {}.", value, i + 1, layout));
+            return Err(format!(
+                "'{}' doesn't fit into field {} of layout {}.",
+                value,
+                i + 1,
+                layout
+            ));
         }
         ids.push(*id);
     }
@@ -457,7 +518,8 @@ pub mod tests {
     #[test]
     fn decodes_totals_and_memory() {
         let words = |v: [u32; 6]| v.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
-        let t = decode_totals(&words([200, 10_000_000, 4_000_000, 50_000, -49_000i32 as u32, 60_000]));
+        let t =
+            decode_totals(&words([200, 10_000_000, 4_000_000, 50_000, -49_000i32 as u32, 60_000]));
         assert_eq!((t.activity_count, t.duration_s, t.distance_m), (200, 1_000_000, 4_000_000));
         assert_eq!((t.ascent_m, t.descent_m, t.calories), (50_000, 49_000, 60_000));
         let memory = words([271, 60_000, 120_000, 300_000, 600_000, 1_200_000]);

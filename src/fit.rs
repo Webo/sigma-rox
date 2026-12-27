@@ -31,8 +31,8 @@ const BASE_UINT32: u8 = 0x86;
 /// Compute the Garmin FIT CRC-16 checksum.
 pub fn fit_crc16(data: &[u8]) -> u16 {
     const CRC_TABLE: [u16; 16] = [
-        0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401,
-        0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400,
+        0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401, 0xA001, 0x6C00, 0x7800,
+        0xB401, 0x5000, 0x9C01, 0x8801, 0x4400,
     ];
     let mut crc: u16 = 0;
     for &byte in data {
@@ -50,11 +50,15 @@ pub fn fit_crc16(data: &[u8]) -> u16 {
 /// Encode a `Route` into a standard FIT Course (file type = 6) byte vector.
 pub fn encode_course_fit(route: &Route) -> Vec<u8> {
     let mut body = Vec::with_capacity(route.points.len() * 24 + 512);
-    let fit_time = (route.modified_ms / 1000)
-        .saturating_sub(FIT_EPOCH_OFFSET_SECS) as u32;
+    let fit_time = (route.modified_ms / 1000).saturating_sub(FIT_EPOCH_OFFSET_SECS) as u32;
 
     // Local msg 0: FileId (0) -> type(0, enum, 1), manufacturer(1, uint16, 2), product(2, uint16, 2), time_created(4, uint32, 4)
-    write_def(&mut body, 0, MESG_FILE_ID, &[(0, 1, BASE_ENUM), (1, 2, BASE_UINT16), (2, 2, BASE_UINT16), (4, 4, BASE_UINT32)]);
+    write_def(
+        &mut body,
+        0,
+        MESG_FILE_ID,
+        &[(0, 1, BASE_ENUM), (1, 2, BASE_UINT16), (2, 2, BASE_UINT16), (4, 4, BASE_UINT32)],
+    );
     body.push(0x00); // data msg local 0
     body.push(6); // file_type = course
     body.extend_from_slice(&MANUFACTURER_SIGMA.to_le_bytes());
@@ -96,7 +100,12 @@ pub fn encode_course_fit(route: &Route) -> Vec<u8> {
     }
 
     // Local msg 3: Event (21) -> timestamp(253), event(0), event_type(1)
-    write_def(&mut body, 3, MESG_EVENT, &[(253, 4, BASE_UINT32), (0, 1, BASE_ENUM), (1, 1, BASE_ENUM)]);
+    write_def(
+        &mut body,
+        3,
+        MESG_EVENT,
+        &[(253, 4, BASE_UINT32), (0, 1, BASE_ENUM), (1, 1, BASE_ENUM)],
+    );
     body.push(0x03);
     body.extend_from_slice(&fit_time.to_le_bytes());
     body.push(0); // timer
@@ -211,12 +220,10 @@ pub fn encode_activity_fit(
 
     let mut w = FitWriter::default();
     // type, manufacturer, product, time_created
-    w.message(MESG_FILE_ID, &[
-        (0, ENUM, 4),
-        (1, U16, MANUFACTURER_SIGMA as i64),
-        (2, U16, 0),
-        (4, U32, utc(start)),
-    ]);
+    w.message(
+        MESG_FILE_ID,
+        &[(0, ENUM, 4), (1, U16, MANUFACTURER_SIGMA as i64), (2, U16, 0), (4, U32, utc(start))],
+    );
 
     let whole = [Lap {
         duration_ms: summary.duration_s as i64 * 1000,
@@ -240,23 +247,26 @@ pub fn encode_activity_fit(
             if lap_end > until {
                 break;
             }
-            w.message(MESG_LAP, &[
-                (254, U16, next_lap as i64),
-                (253, U32, utc(lap_end)),
-                (0, ENUM, 9), // event = lap
-                (1, ENUM, STOP),
-                (2, U32, utc(lap_start)),
-                (7, U32, lap_end - lap_start),
-                (8, U32, lap.duration_ms),
-                (9, U32, cm(lap.distance_m)),
-                (11, U16, lap.calories as i64),
-                (13, U16, mm_s(lap.avg_speed_kmh)),
-                (14, U16, mm_s(lap.max_speed_kmh)),
-                (21, U16, lap.ascent_m as i64),
-                (22, U16, lap.descent_m as i64),
-                (24, ENUM, if is_last { 7 } else { 0 }), // session end or manual
-                (25, ENUM, sport),
-            ]);
+            w.message(
+                MESG_LAP,
+                &[
+                    (254, U16, next_lap as i64),
+                    (253, U32, utc(lap_end)),
+                    (0, ENUM, 9), // event = lap
+                    (1, ENUM, STOP),
+                    (2, U32, utc(lap_start)),
+                    (7, U32, lap_end - lap_start),
+                    (8, U32, lap.duration_ms),
+                    (9, U32, cm(lap.distance_m)),
+                    (11, U16, lap.calories as i64),
+                    (13, U16, mm_s(lap.avg_speed_kmh)),
+                    (14, U16, mm_s(lap.max_speed_kmh)),
+                    (21, U16, lap.ascent_m as i64),
+                    (22, U16, lap.descent_m as i64),
+                    (24, ENUM, if is_last { 7 } else { 0 }), // session end or manual
+                    (25, ENUM, sport),
+                ],
+            );
             next_lap += 1;
             lap_start = lap_end;
             timer += lap.duration_ms;
@@ -275,17 +285,20 @@ pub fn encode_activity_fit(
         for p in segment {
             write_laps_until(&mut w, p.clock_ms);
             // timestamp, position, altitude, distance, speed, temperature, heart rate, cadence
-            w.message(MESG_RECORD, &[
-                (253, U32, utc(p.clock_ms)),
-                (0, S32, deg_to_semicircles(p.lat) as i64),
-                (1, S32, deg_to_semicircles(p.lon) as i64),
-                (2, U16, ((p.altitude_m + 500.0) * 5.0).round() as i64),
-                (5, U32, cm(p.distance_m)),
-                (6, U16, mm_s(p.speed_kmh)),
-                (13, S8, p.temperature_c.round() as i64),
-                (3, U8, p.heart_rate.unwrap_or(0xFF) as i64),
-                (4, U8, p.cadence.unwrap_or(0xFF) as i64),
-            ]);
+            w.message(
+                MESG_RECORD,
+                &[
+                    (253, U32, utc(p.clock_ms)),
+                    (0, S32, deg_to_semicircles(p.lat) as i64),
+                    (1, S32, deg_to_semicircles(p.lon) as i64),
+                    (2, U16, ((p.altitude_m + 500.0) * 5.0).round() as i64),
+                    (5, U32, cm(p.distance_m)),
+                    (6, U16, mm_s(p.speed_kmh)),
+                    (13, S8, p.temperature_c.round() as i64),
+                    (3, U8, p.heart_rate.unwrap_or(0xFF) as i64),
+                    (4, U8, p.cadence.unwrap_or(0xFF) as i64),
+                ],
+            );
         }
         if i + 1 < segments.len() {
             event(&mut w, segment.last().unwrap().clock_ms, STOP_ALL);
@@ -295,38 +308,44 @@ pub fn encode_activity_fit(
 
     write_laps_until(&mut w, end);
 
-    w.message(MESG_SESSION, &[
-        (254, U16, 0),
-        (253, U32, utc(end)),
-        (0, ENUM, 8), // event = session
-        (1, ENUM, STOP),
-        (2, U32, utc(start)),
-        (5, ENUM, sport),
-        (6, ENUM, sub_sport),
-        (7, U32, end - start),
-        (8, U32, summary.duration_s as i64 * 1000),
-        (9, U32, cm(summary.distance_m)),
-        (11, U16, summary.calories as i64),
-        (14, U16, mm_s(summary.avg_speed_kmh)),
-        (15, U16, mm_s(summary.max_speed_kmh)),
-        (22, U16, summary.ascent_m as i64),
-        (23, U16, summary.descent_m as i64),
-        (25, U16, 0),
-        (26, U16, laps.len() as i64),
-        (28, ENUM, 0), // trigger = activity end
-        (57, S8, summary.avg_temperature_c.round() as i64),
-        (58, S8, summary.max_temperature_c.round() as i64),
-    ]);
+    w.message(
+        MESG_SESSION,
+        &[
+            (254, U16, 0),
+            (253, U32, utc(end)),
+            (0, ENUM, 8), // event = session
+            (1, ENUM, STOP),
+            (2, U32, utc(start)),
+            (5, ENUM, sport),
+            (6, ENUM, sub_sport),
+            (7, U32, end - start),
+            (8, U32, summary.duration_s as i64 * 1000),
+            (9, U32, cm(summary.distance_m)),
+            (11, U16, summary.calories as i64),
+            (14, U16, mm_s(summary.avg_speed_kmh)),
+            (15, U16, mm_s(summary.max_speed_kmh)),
+            (22, U16, summary.ascent_m as i64),
+            (23, U16, summary.descent_m as i64),
+            (25, U16, 0),
+            (26, U16, laps.len() as i64),
+            (28, ENUM, 0), // trigger = activity end
+            (57, S8, summary.avg_temperature_c.round() as i64),
+            (58, S8, summary.max_temperature_c.round() as i64),
+        ],
+    );
     // timestamp, total timer time, sessions, type, event, event type, local timestamp
-    w.message(MESG_ACTIVITY, &[
-        (253, U32, utc(end)),
-        (0, U32, summary.duration_s as i64 * 1000),
-        (1, U16, 1),
-        (2, ENUM, 0),
-        (3, ENUM, 26),
-        (4, ENUM, STOP),
-        (5, U32, local(end)),
-    ]);
+    w.message(
+        MESG_ACTIVITY,
+        &[
+            (253, U32, utc(end)),
+            (0, U32, summary.duration_s as i64 * 1000),
+            (1, U16, 1),
+            (2, ENUM, 0),
+            (3, ENUM, 26),
+            (4, ENUM, STOP),
+            (5, U32, local(end)),
+        ],
+    );
     wrap_fit(&w.body)
 }
 
@@ -341,23 +360,23 @@ fn clock_at_timer(segments: &[Vec<ActivityPoint>], start: i64, timer_ms: i64) ->
 /// FIT sport and sub-sport for a SIGMA sport ID.
 fn fit_sport(sigma_id: u8) -> (i64, i64) {
     match sigma_id {
-        1 => (2, 7),        // road
-        2 | 21 => (2, 8),   // mountain
-        3 | 25 => (2, 0),   // cycling
-        4 => (1, 0),        // running
-        5 => (11, 0),       // walking
-        6 => (17, 0),       // hiking
-        7 => (1, 1),        // treadmill
-        9 => (5, 0),        // swimming
-        10 => (2, 6),       // indoor cycling
-        12 => (30, 0),      // inline skating
-        13 => (13, 0),      // alpine skiing
-        14 => (14, 0),      // snowboarding
+        1 => (2, 7),         // road
+        2 | 21 => (2, 8),    // mountain
+        3 | 25 => (2, 0),    // cycling
+        4 => (1, 0),         // running
+        5 => (11, 0),        // walking
+        6 => (17, 0),        // hiking
+        7 => (1, 1),         // treadmill
+        9 => (5, 0),         // swimming
+        10 => (2, 6),        // indoor cycling
+        12 => (30, 0),       // inline skating
+        13 => (13, 0),       // alpine skiing
+        14 => (14, 0),       // snowboarding
         18 | 23 => (21, 28), // e-bike
-        19 => (2, 29),      // BMX
-        20 => (2, 11),      // cyclocross
-        22 => (2, 46),      // gravel
-        24 => (21, 47),     // e-mountain bike
+        19 => (2, 29),       // BMX
+        20 => (2, 11),       // cyclocross
+        22 => (2, 46),       // gravel
+        24 => (21, 47),      // e-mountain bike
         _ => (0, 0),
     }
 }
@@ -374,7 +393,8 @@ impl FitWriter {
     /// their type. A message always needs the same fields.
     fn message(&mut self, global_num: u16, fields: &[(u8, (u8, u8), i64)]) {
         let local = self.defined.iter().position(|&d| d == global_num).unwrap_or_else(|| {
-            let defs: Vec<_> = fields.iter().map(|&(num, (size, base), _)| (num, size, base)).collect();
+            let defs: Vec<_> =
+                fields.iter().map(|&(num, (size, base), _)| (num, size, base)).collect();
             write_def(&mut self.body, self.defined.len() as u8, global_num, &defs);
             self.defined.push(global_num);
             self.defined.len() - 1
@@ -487,12 +507,7 @@ pub fn decode_course_fit(data: &[u8], fallback_name: &str) -> Result<Route, Stri
                     pos += 3;
                 }
             }
-            defs[local] = Some(MesgDef {
-                global_num,
-                big_endian,
-                fields,
-                dev_size,
-            });
+            defs[local] = Some(MesgDef { global_num, big_endian, fields, dev_size });
         } else {
             // Normal data message
             let local = (header & 0x0F) as usize;
@@ -524,10 +539,8 @@ pub fn decode_course_fit(data: &[u8], fallback_name: &str) -> Result<Route, Stri
     }
 
     if distance_m <= 0.0 && points.len() >= 2 {
-        distance_m = points
-            .windows(2)
-            .map(|w| haversine_m(w[0].lat, w[0].lon, w[1].lat, w[1].lon))
-            .sum();
+        distance_m =
+            points.windows(2).map(|w| haversine_m(w[0].lat, w[0].lon, w[1].lat, w[1].lon)).sum();
     }
 
     Ok(Route {
@@ -703,15 +716,27 @@ fn read_cstr(slice: &[u8]) -> String {
 }
 
 fn read_u16(b: &[u8], be: bool) -> u16 {
-    if be { u16::from_be_bytes([b[0], b[1]]) } else { u16::from_le_bytes([b[0], b[1]]) }
+    if be {
+        u16::from_be_bytes([b[0], b[1]])
+    } else {
+        u16::from_le_bytes([b[0], b[1]])
+    }
 }
 
 fn read_u32(b: &[u8], be: bool) -> u32 {
-    if be { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) }
+    if be {
+        u32::from_be_bytes([b[0], b[1], b[2], b[3]])
+    } else {
+        u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+    }
 }
 
 fn read_i32(b: &[u8], be: bool) -> i32 {
-    if be { i32::from_be_bytes([b[0], b[1], b[2], b[3]]) } else { i32::from_le_bytes([b[0], b[1], b[2], b[3]]) }
+    if be {
+        i32::from_be_bytes([b[0], b[1], b[2], b[3]])
+    } else {
+        i32::from_le_bytes([b[0], b[1], b[2], b[3]])
+    }
 }
 
 fn deg_to_semicircles(deg: f64) -> i32 {

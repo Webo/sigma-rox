@@ -125,10 +125,9 @@ pub fn open_device(
         let serial = PosixSerialPort::open(p)?;
         let model = model_override.unwrap_or(DeviceModel::Rox11);
         return match model {
-            DeviceModel::Rox10 => Ok(ConnectedDevice::Rox10(Rox10Client::new(
-                serial,
-                p.to_string(),
-            ))),
+            DeviceModel::Rox10 => {
+                Ok(ConnectedDevice::Rox10(Rox10Client::new(serial, p.to_string())))
+            }
             DeviceModel::Rox7 => Ok(ConnectedDevice::RoxV2(RoxV2Client::new(
                 serial,
                 DeviceModel::Rox7,
@@ -148,15 +147,10 @@ pub fn open_device(
         let serial = PosixSerialPort::open(&first.port_path)?;
         let model = model_override.unwrap_or(first.model);
         return match model {
-            DeviceModel::Rox10 => Ok(ConnectedDevice::Rox10(Rox10Client::new(
-                serial,
-                first.port_path,
-            ))),
-            other => Ok(ConnectedDevice::RoxV2(RoxV2Client::new(
-                serial,
-                other,
-                first.port_path,
-            ))),
+            DeviceModel::Rox10 => {
+                Ok(ConnectedDevice::Rox10(Rox10Client::new(serial, first.port_path)))
+            }
+            other => Ok(ConnectedDevice::RoxV2(RoxV2Client::new(serial, other, first.port_path))),
         };
     }
 
@@ -166,9 +160,7 @@ pub fn open_device(
         return Ok(ConnectedDevice::MassStorage(dev));
     }
 
-    Err(
-        "No Sigma GPS device found. Plug in your device via a data-capable USB cable, \
+    Err("No Sigma GPS device found. Plug in your device via a data-capable USB cable, \
          or pass --port /dev/cu.usbmodem... (serial) or --mount /Volumes/ROX_111 (mass storage)."
-            .into(),
-    )
+        .into())
 }
