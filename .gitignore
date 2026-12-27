@@ -14,3 +14,7 @@
 
 .DS_Store
 .env
+
+# Build tools and archives of the GitLab jobs
+/.tools/
+/dist/

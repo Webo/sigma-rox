@@ -1,0 +1,81 @@
+# Checks every push and merge request, and builds the program for macOS and Linux.
+# A version tag such as v0.1.0 also publishes these builds as a GitLab release.
+#
+# The jobs install their own pinned tools into .tools (cached), so they run on a shell runner as
+# well as on a Docker runner. Both need Linux.
+
+stages: [test, package, release]
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+default:
+  image: rust:1.93.1-bookworm # only used by Docker runners
+  interruptible: true
+
+.rust:
+  cache:
+    key:
+      files: [ci/install-tools.sh]
+    paths: [.tools]
+  before_script:
+    - bash ci/install-tools.sh
+    - export CARGO_HOME="$CI_PROJECT_DIR/.tools/cargo" RUSTUP_HOME="$CI_PROJECT_DIR/.tools/rustup"
+    - export PATH="$CI_PROJECT_DIR/.tools/bin:$CARGO_HOME/bin:$PATH"
+
+test:
+  extends: .rust
+  stage: test
+  script:
+    - |
+      VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+      if [ -n "$CI_COMMIT_TAG" ] && [ "$CI_COMMIT_TAG" != "v$VERSION" ]; then
+        echo "The tag $CI_COMMIT_TAG does not match version $VERSION in Cargo.toml."
+        exit 1
+      fi
+    - cargo fmt --check
+    - cargo clippy --locked --all-targets --target x86_64-unknown-linux-musl -- -D warnings
+    - cargo clippy --locked --all-targets --target aarch64-apple-darwin -- -D warnings
+    - cargo-zigbuild test --locked --target "$(uname -m)-unknown-linux-musl"
+
+package:
+  extends: .rust
+  stage: package
+  parallel:
+    matrix:
+      - TARGET: aarch64-apple-darwin
+        NAME: macos-arm64
+      - TARGET: x86_64-apple-darwin
+        NAME: macos-x86_64
+      - TARGET: x86_64-unknown-linux-musl
+        NAME: linux-x86_64
+      - TARGET: aarch64-unknown-linux-musl
+        NAME: linux-arm64
+  script:
+    # Zig has no macOS frameworks; ci/macos lists the few functions of them that are used.
+    - case "$TARGET" in *-apple-darwin) export RUSTFLAGS="-C link-arg=-F$CI_PROJECT_DIR/ci/macos" ;; esac
+    - cargo zigbuild --release --locked --target "$TARGET"
+    # On Linux, make sure that the program starts.
+    - if [ "$TARGET" = "$(uname -m)-unknown-linux-musl" ]; then "target/$TARGET/release/sigma-rox" --help; fi
+    - VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+    - PACKAGE="sigma-rox-$VERSION-$NAME"
+    - mkdir -p "dist/$PACKAGE"
+    - cp "target/$TARGET/release/sigma-rox" README.md LICENSE "dist/$PACKAGE/"
+    - tar -czf "dist/$PACKAGE.tar.gz" -C dist "$PACKAGE"
+  artifacts:
+    name: "sigma-rox-$NAME-$CI_COMMIT_SHORT_SHA"
+    paths: [dist/*.tar.gz]
+    expire_in: 1 week
+
+release:
+  stage: release
+  interruptible: false
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
+  script:
+    - bash ci/release.sh

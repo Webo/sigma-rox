@@ -184,7 +184,12 @@ The serial devices use USB CDC-ACM at 19200 baud, 8N1.
 cargo test
 ```
 
-The tests run without a device. The code is organized like this:
+The tests run without a device. GitLab also checks the formatting (`cargo fmt`) and `cargo clippy`.
+
+To publish a release, set the version in `Cargo.toml` and push a matching tag, such as `v0.1.0`.
+GitLab then builds the program for macOS and Linux and creates the release.
+
+The code is organized like this:
 
 | Path | Contents |
 | :--- | :--- |
@@ -194,6 +199,7 @@ The tests run without a device. The code is organized like this:
 | `src/protocol/` | The serial protocol and its data formats |
 | `src/transport/` | Serial port access on macOS and Linux |
 | `src/gpx.rs`, `src/fit.rs` | Reading and writing GPX and FIT |
+| `ci/` | Scripts for the builds and releases on GitLab |
 
 ## License
 
