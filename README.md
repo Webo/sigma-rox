@@ -13,7 +13,14 @@ SIGMA Data Center.
 
 ## Quick start
 
-You need a [Rust toolchain](https://rustup.rs). In this folder, run:
+On macOS and Linux, install it with [Homebrew](https://brew.sh):
+
+```bash
+brew install webo/tap/sigma-rox
+```
+
+Or download a build from the [releases](https://git.onwebo.de/Webo/sigma-rox/-/releases). To build it
+yourself, you need a [Rust toolchain](https://rustup.rs). In this folder, run:
 
 ```bash
 cargo install --path .
@@ -198,6 +205,9 @@ Windows. It has no Mac, so run `cargo test` on one after changing the serial por
 
 To publish a release, set the version in `Cargo.toml` and push a matching tag, such as `v0.1.0`.
 GitLab then builds the program for macOS, Linux and Windows and creates the release.
+
+Then update the Homebrew formula: run `./update.sh 0.2.0` with the new version in
+[homebrew-tap](https://github.com/Webo/homebrew-tap), and commit and push the change.
 
 The code is organized like this:
 
