@@ -189,8 +189,12 @@ The serial devices use USB CDC-ACM at 19200 baud, 8N1.
 cargo test
 ```
 
-The tests run without a device. GitLab also checks the formatting (`cargo fmt`) and
-`cargo clippy`, and runs the tests on Linux and Windows.
+The tests run without a device, against simulated ones that can also lose, delay or damage their
+replies. On macOS and Linux, `tests/virtual_port.rs` also runs the program itself against a
+simulated ROX on a virtual serial port, which takes about 12 seconds.
+
+GitLab also checks the formatting (`cargo fmt`) and `cargo clippy`, and runs the tests on Linux and
+Windows. It has no Mac, so run `cargo test` on one after changing the serial port code.
 
 To publish a release, set the version in `Cargo.toml` and push a matching tag, such as `v0.1.0`.
 GitLab then builds the program for macOS, Linux and Windows and creates the release.
@@ -206,6 +210,7 @@ The code is organized like this:
 | `src/transport/` | Serial port access on macOS, Linux and Windows |
 | `src/time.rs`, `src/time/` | Dates and time zones |
 | `src/gpx.rs`, `src/fit.rs` | Reading and writing GPX and FIT |
+| `tests/` | Tests of the whole program on a virtual serial port |
 | `ci/` | Scripts for the builds and releases on GitLab |
 
 ## License

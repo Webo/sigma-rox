@@ -488,6 +488,7 @@ pub fn write_file(dest: &Path, bytes: &[u8]) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::protocol::activity_codec::tests::{sample_header, sample_lap, sample_record};
+    use crate::protocol::faults::{Fault, FaultyLine};
     use crate::protocol::rox_v2::tests::MockRox11;
 
     /// Activity headers that differ in their ID and start time.
@@ -555,6 +556,27 @@ mod tests {
         assert_eq!(SyncState::load(&dir, Format::Gpx).unwrap().number, 1);
         assert_eq!(sync(&mut client(&[1, 2, 3]), &dir, Format::Gpx).unwrap(), 2);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn sync_continues_after_unplugging() {
+        // The requests of a sync: 0 is the count, 1 and 2 are the headers, then each download
+        // takes one for the header, three for the records and one for the laps.
+        for (request, saved) in [(0, 0), (2, 0), (5, 0), (7, 0), (8, 1), (10, 1), (12, 1)] {
+            let dir = temp_dir(&format!("unplugged-{}", request));
+            let line =
+                FaultyLine::new(client(&[1, 2]).transport, &[(request, Fault::Unplugged(7))]);
+            let mut c = RoxV2Client::new(line, DeviceModel::Rox7, "mock".into());
+            assert!(sync(&mut c, &dir, Format::Gpx).is_err());
+            let files = |ext: &str| {
+                let entries = fs::read_dir(&dir).unwrap().flatten();
+                entries.filter(|e| e.path().extension().is_some_and(|x| x == ext)).count()
+            };
+            assert_eq!((files("gpx"), files("part")), (saved, 0), "request {}", request);
+            assert_eq!(sync(&mut client(&[1, 2]), &dir, Format::Gpx), Ok(2 - saved));
+            assert_eq!(files("gpx"), 2);
+            fs::remove_dir_all(&dir).unwrap();
+        }
     }
 
     #[test]

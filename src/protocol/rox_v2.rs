@@ -655,6 +655,8 @@ pub mod tests {
                     let body = self.settings.clone();
                     self.push_reply(cmd, &body);
                 }
+                CMD_GET_TOTALS => self.push_reply(cmd, &[0; TOTALS_SIZE]),
+                CMD_GET_MEMORY => self.push_reply(cmd, &[0; MEMORY_SIZE]),
                 CMD_GET_PROFILE => {
                     let body = self.profiles[data[4] as usize - 1].clone();
                     self.push_reply(cmd, &body);

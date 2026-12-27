@@ -33,7 +33,7 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
 const CHUNK_PACE_DELAY: Duration = Duration::from_millis(100);
 
 pub struct Rox10Client<T: SerialTransport> {
-    transport: T,
+    pub(crate) transport: T,
     port_name: String,
     pace_delay: Duration,
 }
@@ -41,6 +41,12 @@ pub struct Rox10Client<T: SerialTransport> {
 impl<T: SerialTransport> Rox10Client<T> {
     pub fn new(transport: T, port_name: String) -> Self {
         Self { transport, port_name, pace_delay: CHUNK_PACE_DELAY }
+    }
+
+    #[cfg(test)]
+    pub fn with_pace_delay(mut self, delay: Duration) -> Self {
+        self.pace_delay = delay;
+        self
     }
 
     pub fn ping(&mut self) -> Result<(), String> {
@@ -189,13 +195,13 @@ impl<T: SerialTransport> Rox10Client<T> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::model::RoutePoint;
     use crate::protocol::frame::{is_valid_checksum, xor_checksum};
     use std::collections::VecDeque;
 
-    struct MockRox10 {
+    pub struct MockRox10 {
         rx_queue: VecDeque<u8>,
         stored: Vec<(u16, [u8; TRACK_HEADER_SIZE], Vec<u8>)>,
         in_progress_hdr: Option<[u8; TRACK_HEADER_SIZE]>,
@@ -205,7 +211,7 @@ mod tests {
     }
 
     impl MockRox10 {
-        fn new() -> Self {
+        pub fn new() -> Self {
             Self {
                 rx_queue: VecDeque::new(),
                 stored: Vec::new(),
@@ -311,8 +317,8 @@ mod tests {
 
     #[test]
     fn rox10_upload_list_download_delete_roundtrip() {
-        let mut client = Rox10Client::new(MockRox10::new(), "mock".into());
-        client.pace_delay = Duration::ZERO;
+        let mut client =
+            Rox10Client::new(MockRox10::new(), "mock".into()).with_pace_delay(Duration::ZERO);
 
         let info = client.device_info().unwrap();
         assert_eq!(info.serial_number, "ROX100000042");

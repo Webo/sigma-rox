@@ -75,7 +75,7 @@ package:
           cp "target/$TARGET/release/sigma-rox.exe" README.md LICENSE "dist/$PACKAGE/"
           (cd dist && python3 -m zipfile -c "$PACKAGE.zip" "$PACKAGE")
           # The tests too, for test-windows.
-          cargo-zigbuild test --no-run --locked --target "$TARGET"
+          cargo-zigbuild test --no-run --locked --bin sigma-rox --target "$TARGET"
           mkdir windows-tests
           cp "target/$TARGET"/debug/deps/sigma_rox-*.exe windows-tests/sigma-rox-tests.exe
           ;;
